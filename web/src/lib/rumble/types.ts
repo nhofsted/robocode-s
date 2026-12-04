@@ -154,6 +154,29 @@ export interface MapBot {
 	near: [index: number, distance: number][];
 }
 
+/**
+ * `/data/v1/tags/<division>.json` (additive; absent where there are none): behaviour tags
+ * measured from the division's recordings, so a division's rumbles (all weight classes) share
+ * them. A tag is a playing style that shows in how a bot moves and shoots (ramming, mirroring
+ * the opponent, bullet shielding...), not in its results; `tags` lists them in the order the
+ * style map's legend shows them.
+ */
+export interface StyleTags {
+	schema: typeof SCHEMA_VERSION;
+	division: string;
+	generatedAt: string;
+	tags: StyleTag[];
+	/** The tags (`StyleTag.id`) of each bot that has any, most telling first. */
+	bots: Record<BotId, string[]>;
+}
+
+export interface StyleTag {
+	id: string;
+	name: string;
+	/** One sentence: what the bot does that earns the tag. */
+	description: string;
+}
+
 /** `/data/v1/bots/<id>.json` */
 export interface BotDetails {
 	schema: typeof SCHEMA_VERSION;

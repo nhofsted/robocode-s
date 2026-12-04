@@ -12,6 +12,7 @@ import type {
 	RumbleId,
 	RumbleIndex,
 	StyleMap,
+	StyleTags,
 	VersionDetails
 } from './types.ts';
 import { pairRounds, type PairRounds } from './recordings.ts';
@@ -46,6 +47,10 @@ export const loadBot = (fetch: Fetch, id: BotId) =>
 /** The style map of a rumble; a 404 error where it has none. */
 export const loadMap = (fetch: Fetch, rumble: RumbleId) =>
 	load<StyleMap>(fetch, `map/${encodeURIComponent(rumble)}.json`, `style map of "${rumble}"`);
+
+/** The behaviour tags of a division; a 404 error where it has none. */
+export const loadTags = (fetch: Fetch, division: string) =>
+	load<StyleTags>(fetch, `tags/${encodeURIComponent(division)}.json`, `style tags of "${division}"`);
 
 /** A retired version's pairings (`BotVersion.shared` says which versions have them). */
 export const loadVersion = (fetch: Fetch, id: BotId, sha256: string) =>

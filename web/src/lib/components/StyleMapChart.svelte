@@ -1,9 +1,11 @@
 <script lang="ts">
-	// The style map (types.ts `StyleMap`): one dot per bot, coloured by APS on a one-hue ramp
-	// (dim: weak, bright: strong). Hover finds the nearest dot within reach and shows a tooltip;
+	// The style map (types.ts `StyleMap`): one dot per bot, opaque, coloured by APS on a
+	// viridis-like ramp (dark indigo: weak, bright yellow: strong). Hover finds the nearest dot within reach and shows a tooltip;
 	// clicking selects it, and the selected bot is joined to its true nearest neighbours (by
 	// style distance, which the layout only approximates). Wheel or pinch zooms around the
 	// pointer, dragging pans, double-click resets. Dots keep their screen size when zooming.
+	// With `tags`, dots are coloured by behaviour tag instead: a tagged bot takes its first
+	// shown tag's colour (and its second's as a ring), untagged bots shrink to grey.
 	// Dense on purpose: dots are smaller than a chart's markers would be, with a thin surface
 	// ring so overlapping dots stay apart.
 	import { untrack } from 'svelte';
@@ -21,8 +23,10 @@
 		/** Index of the selected bot, or null. */
 		selected: number | null;
 		onselect: (index: number | null) => void;
+		/** Colour by tags instead of APS: the shown tags of each tagged bot, most telling first. */
+		tags?: Map<string, { name: string; color: string }[]> | null;
 	}
-	let { bots, info, selected, onselect }: Props = $props();
+	let { bots, info, selected, onselect, tags = null }: Props = $props();
 
 	let width = $state(600);
 	const height = $derived(Math.round(Math.min(760, Math.max(360, width * 0.9))));
@@ -41,10 +45,19 @@
 		const at = (q: number) => values[Math.min(values.length - 1, Math.floor(q * values.length))] ?? 0;
 		return [at(0.05), at(0.95)] as const;
 	});
-	/** Dim to bright in one hue; `t` 0..1. */
+	/**
+	 * Dim to bright; `t` 0..1. A viridis-like ramp built in OKLCH: lightness climbs evenly from
+	 * 0.36 (still clear of the panel) to 0.93 while the hue turns from indigo through teal and
+	 * green to yellow, so neighbouring strengths differ in hue as well as lightness. Lightness
+	 * alone still orders it, for colour-blind readers too. Dots are opaque: an overlap never
+	 * looks brighter than the dots it is made of.
+	 */
 	function ramp(t: number): string {
 		const c = Math.max(0, Math.min(1, t));
-		return `color-mix(in oklab, #24477a ${((1 - c) * 100).toFixed(1)}%, #b6dbff)`;
+		const l = 0.36 + 0.57 * c;
+		const chroma = 0.13 + 0.05 * c;
+		const hue = 280 - 175 * c;
+		return `oklch(${l.toFixed(3)} ${chroma.toFixed(3)} ${hue.toFixed(1)})`;
 	}
 	const color = (id: string) => {
 		const [lo, hi] = apsRange;
@@ -52,10 +65,35 @@
 		return ramp(hi > lo ? (aps - lo) / (hi - lo) : 0.5);
 	};
 
-	// Draw order: weaker first, so the strong bots' dots end up on top.
+	// Draw order: a stable shuffle (by a hash of the id), unrelated to strength. Drawing the
+	// strong bots last made every clump show its strongest member and look stronger than it is.
+	function hash(id: string): number {
+		let h = 2166136261;
+		for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+		return h >>> 0;
+	}
+	// By tags: untagged bots first, so the tagged ones stay visible.
+	const tagsOf = (id: string) => tags?.get(id) ?? [];
 	const order = $derived(
-		bots.map((_, i) => i).sort((a, b) => (info.get(bots[a].id)?.aps ?? 0) - (info.get(bots[b].id)?.aps ?? 0))
+		bots
+			.map((b, i) => ({ i, h: hash(b.id), t: tags && tagsOf(b.id).length > 0 ? 1 : 0 }))
+			.sort((a, b) => a.t - b.t || a.h - b.h)
+			.map((e) => e.i)
 	);
+	/**
+	 * A colour dimmed behind the selection: the same hue at one low lightness and little chroma,
+	 * so light colours (yellow, white) fade as much as dark ones; mixing toward the panel kept
+	 * their lightness order and left them vivid.
+	 */
+	const dimmed = (c: string) => `oklch(from ${c} 0.44 calc(c * 0.45) h)`;
+
+	/** Fill, ring and radius of a dot. */
+	function paint(id: string): { fill: string; ring: string | null; r: number } {
+		if (!tags) return { fill: color(id), ring: null, r: 3.5 };
+		const t = tagsOf(id);
+		if (t.length === 0) return { fill: 'var(--line-strong)', ring: null, r: 2.5 };
+		return { fill: t[0].color, ring: t[1]?.color ?? null, r: 4 };
+	}
 	const neighbours = $derived(selected === null ? [] : bots[selected].near.map(([j]) => j));
 
 	let hovered: number | null = $state(null);
@@ -169,6 +207,7 @@
 		return {
 			name: shortName(b.id),
 			line: i ? `#${i.rank} · APS ${formatNumber(i.aps, 2)}` : '',
+			tags: tags ? tagsOf(b.id).map((t) => t.name).join(', ') || 'no tag' : '',
 			left: x > width - 180 ? x - 12 : x + 12,
 			top: y < 50 ? y + 12 : y - 12,
 			right: x > width - 180,
@@ -203,7 +242,17 @@
 			{@const x = sx(b.x)}
 			{@const y = sy(b.y)}
 			{#if visible(x, y)}
-				<circle cx={x} cy={y} r={3.5} fill={color(b.id)} class:dim={selected !== null && i !== selected && !neighbours.includes(i)} />
+				{@const dim = selected !== null && i !== selected && !neighbours.includes(i)}
+				{@const p = paint(b.id)}
+				<!-- Dimmed to one low lightness, not by opacity: dots stay opaque, overlaps don't blend. -->
+				<circle
+					cx={x}
+					cy={y}
+					r={p.r}
+					style:fill={dim ? dimmed(p.fill) : p.fill}
+					style:stroke={p.ring ? (dim ? dimmed(p.ring) : p.ring) : undefined}
+					style:stroke-width={p.ring ? 2 : undefined}
+				/>
 			{/if}
 		{/each}
 		{#if selected !== null}
@@ -222,6 +271,7 @@
 		<div class="tip" class:right={tip.right} class:below={tip.below} style:left="{tip.left}px" style:top="{tip.top}px">
 			<strong>{tip.name}</strong>
 			<span>{tip.line}</span>
+			{#if tip.tags}<span>{tip.tags}</span>{/if}
 		</div>
 	{/if}
 	<div class="controls">
@@ -229,11 +279,13 @@
 		<button type="button" onclick={() => zoomAt(width / 2, height / 2, 1.5)} aria-label="Zoom out">−</button>
 		<button type="button" onclick={reset}>Reset</button>
 	</div>
-	<div class="legend" aria-hidden="true">
-		<span>APS ≤{formatNumber(apsRange[0], 0)}</span>
-		<span class="bar" style:background="linear-gradient(to right, {ramp(0)}, {ramp(0.5)}, {ramp(1)})"></span>
-		<span>≥{formatNumber(apsRange[1], 0)}</span>
-	</div>
+	{#if !tags}
+		<div class="legend" aria-hidden="true">
+			<span>APS ≤{formatNumber(apsRange[0], 0)}</span>
+			<span class="bar" style:background="linear-gradient(to right, {ramp(0)}, {ramp(0.5)}, {ramp(1)})"></span>
+			<span>≥{formatNumber(apsRange[1], 0)}</span>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -256,9 +308,6 @@
 	circle {
 		stroke: var(--panel);
 		stroke-width: 1;
-	}
-	circle.dim {
-		opacity: 0.55;
 	}
 	.link {
 		stroke: var(--amber);

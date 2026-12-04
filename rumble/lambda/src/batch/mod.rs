@@ -10,7 +10,8 @@
 //!   ([`cleanup`]);
 //! - `sync` (daily): the unclaimed imported bots follow the RoboWiki participants lists
 //!   ([`sync`]);
-//! - `map` (daily, after a `publish`): the style map of each rumble ([`map`]).
+//! - `map` (daily, after a `publish`): the style map of each rumble ([`map`]);
+//! - `tags` (daily, after `map`): the behaviour tags of the 1v1 bots ([`tags`]).
 //!
 //! Reserved concurrency 1 makes it the only writer of the state files. Like the `api`, it
 //! runs on a blocking thread and drives the SDK with [`crate::block_on`].
@@ -23,6 +24,7 @@ pub mod publish;
 pub mod recordings;
 pub mod slot_pairs;
 pub mod sync;
+pub mod tags;
 
 use crate::cloudfront::Cdn;
 use crate::fetch::Fetcher;
@@ -50,9 +52,10 @@ pub enum Mode {
     Cleanup,
     Sync,
     Map,
+    Tags,
 }
 
-/// The invocation's input: `{"mode": "plan" | "publish" | "cleanup" | "sync" | "map"}`.
+/// The invocation's input: `{"mode": "plan" | "publish" | "cleanup" | "sync" | "map" | "tags"}`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Event {
     pub mode: Mode,
@@ -153,6 +156,7 @@ impl Batch {
             Mode::Cleanup => cleanup::run(self, &config).map(|r| serde_json::to_value(r).unwrap()),
             Mode::Sync => sync::run(self, &config).map(|r| serde_json::to_value(r).unwrap()),
             Mode::Map => map::run(self, &config).map(|r| serde_json::to_value(r).unwrap()),
+            Mode::Tags => tags::run(self, &config).map(|r| serde_json::to_value(r).unwrap()),
         }
     }
 }
