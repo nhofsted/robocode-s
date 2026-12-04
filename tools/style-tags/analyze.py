@@ -20,6 +20,9 @@ REFERENCE = [
     "kawigi.sbf.FloodMicro", "kawigi.sbf.Barracuda", "kawigi.micro.Shiz", "nz.jdc.nano.NeophyteSRAL",
     "kc.nano.Splinter", "TCMI.Enyo", "robar.nano.Mosquito", "kawigi.sbf.FloodHT",
     "pez.micro.Aristocles", "jam.mini.Raiko", "wiki.BasicGFSurfer", "voidious.Diamond",
+    "voidious.Dookious", "And.BasicSurfer", "kc.serpent.WaveSerpent", "abc.Shadow",
+    "pe.SandboxDT", "cx.mini.Cigaret", "pez.rumble.CassiusClay", "jk.melee.Neuromancer",
+    "kc.mega.BeepBoop", "rsalesc.roborio.Roborio", "jk.precise.Wintermute",
 ]
 
 # Tag rules on per-bot feature means. Each: (tag, feature, op, threshold, colour).
@@ -41,6 +44,15 @@ RULES = {
     "learning-gun": lambda f: f["fire_rate"] > 4 and f["gun_hot"] < 0.35 and f["gun_lin"] < 0.2
     and f["gun_circ"] < 0.2 and f["shield_rounds"] < 0.2,
     "random-orbiter": lambda f: f["lateral"] > 5.2 and 0 <= f["dist_cv"] < 0.25 and f["rev_cv"] > 0.7,
+    # Wave surfing: reverses as enemy waves pass, and simple aim rarely hits it.
+    "surfer": lambda f: 0 <= f["simple_hit"] <= 0.12 and f["wave_react"] >= 1.3 and f["still"] < 0.3
+    and f["rams"] < 8,
+    # Seeks the shadows its own bullets cast on enemy waves.
+    "shadower": lambda f: f["shadow_lift"] >= 2.6 and f["shadow_in"] >= 0.1 and f["dist"] > 330
+    and 0 <= f["simple_hit"] <= 0.15 and f["rams"] < 8,
+    # Bullet power: always the same, or harder shots close by.
+    "constant-power": lambda f: 0 <= f["power_sd"] < 0.1 and f["fire_rate"] > 1,
+    "power-by-distance": lambda f: f["power_sd"] >= 0.1 and -1.0 <= f["power_dist"] <= -0.6,
     # Movement that answers the opponent's shots.
     "dodger": lambda f: f["fire_react"] > 1.7 and f["rams"] < 8,
     "stop-and-go": lambda f: f["speed_on_fire"] > 2 and f["still"] > 0.2 and f["shield_rounds"] < 0.2,
@@ -69,11 +81,17 @@ def main():
         w = [max(r["turns"], 1) for r in rows]
         bots[b] = {}
         for c in cols:
-            # -1 marks a value a round can't give (too few shots or reversals).
-            pairs = [(r[c], wi) for r, wi in zip(rows, w) if r[c] >= 0 or c == "approach"]
+            # -1 (-2 for a correlation) marks a value a round can't give (too few shots...).
+            pairs = [(r[c], wi) for r, wi in zip(rows, w)
+                     if c == "approach" or (r[c] > -1.5 if c == "power_dist" else r[c] >= 0)]
             bots[b][c] = (sum(v * wi for v, wi in pairs) / sum(wi for _, wi in pairs)
                           if pairs else -1.0)
         bots[b]["n"] = len(rows)
+        # Shadows only from rounds without shielding (a shielder's bullets meet the waves anyway).
+        moving = [r for r in rows if r["still"] < 0.5 and r["opp_bb"] < 0.4 and r["shadow_ctrl"] >= 0]
+        si = sum(r["shadow_in"] for r in moving)
+        sc = sum(r["shadow_ctrl"] for r in moving)
+        bots[b]["shadow_lift"] = si / sc if sc > 0 and len(moving) >= 10 else -1.0
         bots[b]["shield_rounds"] = sum(
             (r["still"] > 0.85 and r["shield_react"] > 0.9) or (r["opp_bb"] > 0.4 and r["power"] < 0.3)
             for r in rows) / len(rows)
@@ -83,7 +101,8 @@ def main():
         vals = sorted(v[c] for v in bots.values())
         return vals[min(len(vals) - 1, int(p * len(vals)))]
 
-    show = ["gun_hot", "gun_lin", "gun_circ", "dist_cv", "rev_rate", "rev_cv", "fire_react",
+    show = ["power", "power_sd", "power_dist", "fire_rate", "dist", "hit_rate"] if "--power" in sys.argv else ["wave_react", "simple_hit", "shadow_in", "shadow_ctrl", "shadow_lift", "fire_react",
+            "rev_rate", "hit_rate", "dist"] if "--wave" in sys.argv else ["gun_hot", "gun_lin", "gun_circ", "dist_cv", "rev_rate", "rev_cv", "fire_react",
             "speed_on_fire", "hit_rate", "dist"] if "--gun" in sys.argv else ["shield_rounds", "rams", "approach", "close", "mirror_vel", "copy_vel", "my_bb", "opp_bb",
             "shield_react", "wall", "corner", "still", "speed", "lateral", "turn_rate",
             "fire_rate", "power", "mirror_pos"]

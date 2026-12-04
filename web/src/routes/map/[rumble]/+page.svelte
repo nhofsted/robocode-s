@@ -151,6 +151,8 @@
 				</div>
 				{#if colourBy === 'tags'}
 					<div class="chips">
+						<button type="button" class="chip all" onclick={() => (hiddenTags = [])}>All</button>
+						<button type="button" class="chip all" onclick={() => (hiddenTags = tagDefs.map((t) => t.id))}>None</button>
 						{#each tagDefs as t (t.id)}
 							<button
 								type="button"
@@ -374,6 +376,9 @@
 		color: var(--text);
 		font: inherit;
 		cursor: pointer;
+	}
+	.chip.all {
+		color: var(--text-2);
 	}
 	.chip[aria-pressed='false'] {
 		opacity: 0.45;
