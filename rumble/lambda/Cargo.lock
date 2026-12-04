@@ -1838,6 +1838,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "robocode-s-replay"
+version = "0.2.8"
+dependencies = [
+ "robocode-s-fdlibm",
+]
+
+[[package]]
 name = "robocode-s-rumble-core"
 version = "0.2.8"
 dependencies = [
@@ -1866,6 +1873,7 @@ dependencies = [
  "md-5",
  "reqwest",
  "robocode-s-engine",
+ "robocode-s-replay",
  "robocode-s-rumble-core",
  "serde",
  "serde_json",

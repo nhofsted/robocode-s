@@ -59,6 +59,10 @@ pub type S3Result<T> = Result<T, String>;
 pub trait Objects: Send + Sync {
     /// GET, conditional on `if_none_match` if given.
     fn get(&self, bucket: Bucket, key: &str, if_none_match: Option<&str>) -> S3Result<Fetched>;
+    /// GETs of many keys, results in `keys` order; S3 runs [`GET_MANY_CONCURRENCY`] at a time.
+    fn get_many(&self, bucket: Bucket, keys: &[String]) -> Vec<S3Result<Fetched>> {
+        keys.iter().map(|key| self.get(bucket, key, None)).collect()
+    }
     /// PUT with the body's SHA-256 checksum.
     fn put(
         &self,
@@ -101,6 +105,9 @@ pub trait Objects: Send + Sync {
 impl<O: Objects + ?Sized> Objects for std::sync::Arc<O> {
     fn get(&self, bucket: Bucket, key: &str, if_none_match: Option<&str>) -> S3Result<Fetched> {
         (**self).get(bucket, key, if_none_match)
+    }
+    fn get_many(&self, bucket: Bucket, keys: &[String]) -> Vec<S3Result<Fetched>> {
+        (**self).get_many(bucket, keys)
     }
     fn put(
         &self,
@@ -274,36 +281,78 @@ fn raw_status<E>(
     e.raw_response().map(|r| r.status().as_u16())
 }
 
+/// Concurrent GETs of [`Objects::get_many`].
+pub const GET_MANY_CONCURRENCY: usize = 32;
+
+async fn get_object(
+    client: aws_sdk_s3::Client,
+    bucket: String,
+    key: String,
+    if_none_match: Option<String>,
+) -> S3Result<Fetched> {
+    let request = client
+        .get_object()
+        .bucket(bucket)
+        .key(&key)
+        .set_if_none_match(if_none_match);
+    match request.send().await {
+        Ok(output) => {
+            let etag = output.e_tag.clone().unwrap_or_default();
+            let bytes = output
+                .body
+                .collect()
+                .await
+                .map_err(|e| format!("S3 GET {key}: {e}"))?
+                .into_bytes()
+                .to_vec();
+            Ok(Fetched::Found { bytes, etag })
+        }
+        Err(e) => match raw_status(&e) {
+            Some(304) => Ok(Fetched::NotModified),
+            Some(404) => Ok(Fetched::Missing),
+            _ if e.as_service_error().is_some_and(|s| s.is_no_such_key()) => Ok(Fetched::Missing),
+            _ => Err(format!("S3 GET {key}: {}", describe(&e))),
+        },
+    }
+}
+
 impl Objects for S3Objects {
     fn get(&self, bucket: Bucket, key: &str, if_none_match: Option<&str>) -> S3Result<Fetched> {
+        block_on(get_object(
+            self.client.clone(),
+            self.bucket(bucket).to_string(),
+            key.to_string(),
+            if_none_match.map(str::to_string),
+        ))
+    }
+
+    fn get_many(&self, bucket: Bucket, keys: &[String]) -> Vec<S3Result<Fetched>> {
         block_on(async {
-            let request = self
-                .client
-                .get_object()
-                .bucket(self.bucket(bucket))
-                .key(key)
-                .set_if_none_match(if_none_match.map(str::to_string));
-            match request.send().await {
-                Ok(output) => {
-                    let etag = output.e_tag.clone().unwrap_or_default();
-                    let bytes = output
-                        .body
-                        .collect()
-                        .await
-                        .map_err(|e| format!("S3 GET {key}: {e}"))?
-                        .into_bytes()
-                        .to_vec();
-                    Ok(Fetched::Found { bytes, etag })
+            let mut results: Vec<Option<S3Result<Fetched>>> = vec![None; keys.len()];
+            let mut tasks = tokio::task::JoinSet::new();
+            let mut next = 0;
+            loop {
+                while next < keys.len() && tasks.len() < GET_MANY_CONCURRENCY {
+                    let get = get_object(
+                        self.client.clone(),
+                        self.bucket(bucket).to_string(),
+                        keys[next].clone(),
+                        None,
+                    );
+                    let i = next;
+                    tasks.spawn(async move { (i, get.await) });
+                    next += 1;
                 }
-                Err(e) => match raw_status(&e) {
-                    Some(304) => Ok(Fetched::NotModified),
-                    Some(404) => Ok(Fetched::Missing),
-                    _ if e.as_service_error().is_some_and(|s| s.is_no_such_key()) => {
-                        Ok(Fetched::Missing)
-                    }
-                    _ => Err(format!("S3 GET {key}: {}", describe(&e))),
-                },
+                match tasks.join_next().await {
+                    Some(Ok((i, result))) => results[i] = Some(result),
+                    Some(Err(e)) => return vec![Err(format!("S3 GET task: {e}")); keys.len()],
+                    None => break,
+                }
             }
+            results
+                .into_iter()
+                .map(|r| r.expect("every key fetched"))
+                .collect()
         })
     }
 

@@ -27,6 +27,7 @@ pub mod slots;
 pub mod state;
 pub mod store;
 pub mod sync;
+pub mod tags;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod token;

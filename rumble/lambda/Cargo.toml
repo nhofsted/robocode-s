@@ -33,6 +33,7 @@ float_cmp = "allow"
 [dependencies]
 robocode-s-rumble-core = { path = "../../crates/rumble-core" }
 robocode-s-engine = { path = "../../crates/engine" }
+robocode-s-replay = { path = "../../crates/replay" }
 aws-config = { version = "=1.13.0", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
 aws-sdk-cloudfront = { version = "=1.139.0", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }
 aws-sdk-dynamodb = { version = "=1.134.0", default-features = false, features = ["default-https-client", "rt-tokio", "behavior-version-latest"] }

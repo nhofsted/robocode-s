@@ -12,6 +12,7 @@
 mod range;
 #[cfg(feature = "json")]
 pub mod recording;
+pub mod style;
 
 use range::{Bit, CONTEXTS, Decoder, Encoder, IntModel, Io, SymbolModel};
 use robocode_s_fdlibm as fdlibm;
