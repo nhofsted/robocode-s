@@ -4,6 +4,8 @@
 	// clicking selects it, and the selected bot is joined to its true nearest neighbours (by
 	// style distance, which the layout only approximates). Wheel or pinch zooms around the
 	// pointer, dragging pans, double-click resets. Dots keep their screen size when zooming.
+	// With `tags`, dots are coloured by behaviour tag instead: a tagged bot takes its first
+	// shown tag's colour (and its second's as a ring), untagged bots shrink to grey.
 	// Dense on purpose: dots are smaller than a chart's markers would be, with a thin surface
 	// ring so overlapping dots stay apart.
 	import { untrack } from 'svelte';
@@ -21,8 +23,10 @@
 		/** Index of the selected bot, or null. */
 		selected: number | null;
 		onselect: (index: number | null) => void;
+		/** Colour by tags instead of APS: the shown tags of each tagged bot, most telling first. */
+		tags?: Map<string, { name: string; color: string }[]> | null;
 	}
-	let { bots, info, selected, onselect }: Props = $props();
+	let { bots, info, selected, onselect, tags = null }: Props = $props();
 
 	let width = $state(600);
 	const height = $derived(Math.round(Math.min(760, Math.max(360, width * 0.9))));
@@ -68,12 +72,21 @@
 		for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
 		return h >>> 0;
 	}
+	// By tags: untagged bots first, so the tagged ones stay visible.
+	const tagsOf = (id: string) => tags?.get(id) ?? [];
 	const order = $derived(
 		bots
-			.map((b, i) => ({ i, h: hash(b.id) }))
-			.sort((a, b) => a.h - b.h)
+			.map((b, i) => ({ i, h: hash(b.id), t: tags && tagsOf(b.id).length > 0 ? 1 : 0 }))
+			.sort((a, b) => a.t - b.t || a.h - b.h)
 			.map((e) => e.i)
 	);
+	/** Fill, ring and radius of a dot. */
+	function paint(id: string): { fill: string; ring: string | null; r: number } {
+		if (!tags) return { fill: color(id), ring: null, r: 3.5 };
+		const t = tagsOf(id);
+		if (t.length === 0) return { fill: 'var(--line-strong)', ring: null, r: 2.5 };
+		return { fill: t[0].color, ring: t[1]?.color ?? null, r: 4 };
+	}
 	const neighbours = $derived(selected === null ? [] : bots[selected].near.map(([j]) => j));
 
 	let hovered: number | null = $state(null);
@@ -187,6 +200,7 @@
 		return {
 			name: shortName(b.id),
 			line: i ? `#${i.rank} · APS ${formatNumber(i.aps, 2)}` : '',
+			tags: tags ? tagsOf(b.id).map((t) => t.name).join(', ') || 'no tag' : '',
 			left: x > width - 180 ? x - 12 : x + 12,
 			top: y < 50 ? y + 12 : y - 12,
 			right: x > width - 180,
@@ -222,8 +236,16 @@
 			{@const y = sy(b.y)}
 			{#if visible(x, y)}
 				{@const dim = selected !== null && i !== selected && !neighbours.includes(i)}
+				{@const p = paint(b.id)}
 				<!-- Dimmed by mixing toward the panel, not by opacity: dots stay opaque, overlaps don't blend. -->
-				<circle cx={x} cy={y} r={3.5} style:fill={dim ? `color-mix(in oklab, ${color(b.id)} 45%, var(--panel))` : color(b.id)} />
+				<circle
+					cx={x}
+					cy={y}
+					r={p.r}
+					style:fill={dim ? `color-mix(in oklab, ${p.fill} 45%, var(--panel))` : p.fill}
+					style:stroke={p.ring ?? undefined}
+					style:stroke-width={p.ring ? 2 : undefined}
+				/>
 			{/if}
 		{/each}
 		{#if selected !== null}
@@ -242,6 +264,7 @@
 		<div class="tip" class:right={tip.right} class:below={tip.below} style:left="{tip.left}px" style:top="{tip.top}px">
 			<strong>{tip.name}</strong>
 			<span>{tip.line}</span>
+			{#if tip.tags}<span>{tip.tags}</span>{/if}
 		</div>
 	{/if}
 	<div class="controls">
@@ -249,11 +272,13 @@
 		<button type="button" onclick={() => zoomAt(width / 2, height / 2, 1.5)} aria-label="Zoom out">−</button>
 		<button type="button" onclick={reset}>Reset</button>
 	</div>
-	<div class="legend" aria-hidden="true">
-		<span>APS ≤{formatNumber(apsRange[0], 0)}</span>
-		<span class="bar" style:background="linear-gradient(to right, {ramp(0)}, {ramp(0.5)}, {ramp(1)})"></span>
-		<span>≥{formatNumber(apsRange[1], 0)}</span>
-	</div>
+	{#if !tags}
+		<div class="legend" aria-hidden="true">
+			<span>APS ≤{formatNumber(apsRange[0], 0)}</span>
+			<span class="bar" style:background="linear-gradient(to right, {ramp(0)}, {ramp(0.5)}, {ramp(1)})"></span>
+			<span>≥{formatNumber(apsRange[1], 0)}</span>
+		</div>
+	{/if}
 </div>
 
 <style>

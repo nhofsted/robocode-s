@@ -56,6 +56,37 @@
 		show(indexOf.get(event.currentTarget.value.trim()));
 	}
 
+	// Colour by behaviour tags (types.ts `StyleTags`), where the division has them.
+	// Distinct on the dark panel, the first ones the most distinct.
+	const PALETTE = ['#ff6b4a', '#2ec4b6', '#ffd23f', '#ff8fc8', '#5ab0ff', '#9ad94a', '#c38bff', '#e9c9a0', '#4dd0e1', '#f78c2e', '#b8c4a0', '#f2f2f2', '#d4145a', '#1f9e89', '#a67c52', '#7b8cff'];
+	// `?colour=tags` until the visitor picks; the URL follows the pick, so the view can be shared.
+	let pickedColour: 'aps' | 'tags' | undefined = $state(undefined);
+	const colourBy = $derived(pickedColour ?? (page.url.searchParams.get('colour') === 'tags' ? 'tags' : 'aps'));
+	function setColour(colour: 'aps' | 'tags') {
+		pickedColour = colour;
+		const url = new URL(page.url.href);
+		if (colour === 'tags') url.searchParams.set('colour', 'tags');
+		else url.searchParams.delete('colour');
+		replaceState(url, {});
+	}
+	let hiddenTags: string[] = $state([]);
+	const tagDefs = $derived(data.tags?.tags ?? []);
+	const tagDef = $derived(new Map(tagDefs.map((t, k) => [t.id, { ...t, color: PALETTE[k % PALETTE.length] }])));
+	const tagsOf = (id: string) => (data.tags?.bots[id] ?? []).flatMap((t) => tagDef.get(t) ?? []);
+	const tagCounts = $derived.by(() => {
+		const counts = new Map<string, number>();
+		for (const b of bots) for (const t of tagsOf(b.id)) counts.set(t.id, (counts.get(t.id) ?? 0) + 1);
+		return counts;
+	});
+	const shownTags = $derived(
+		colourBy === 'tags' && data.tags
+			? new Map(bots.map((b) => [b.id, tagsOf(b.id).filter((t) => !hiddenTags.includes(t.id))]))
+			: null
+	);
+	function toggleTag(id: string) {
+		hiddenTags = hiddenTags.includes(id) ? hiddenTags.filter((t) => t !== id) : [...hiddenTags, id];
+	}
+
 	const chosen = $derived(selected === null ? null : bots[selected]);
 	const chosenInfo = $derived(chosen ? info.get(chosen.id) : undefined);
 </script>
@@ -87,8 +118,9 @@
 	{:else}
 		<p class="lede">
 			Bots close together have similar strengths and weaknesses: they beat, and lose to, the same
-			opponents by more than their ratings predict. Colour is APS. Click a bot to see the bots that
-			play most like it.
+			opponents by more than their ratings predict. {colourBy === 'tags'
+				? 'Colour is behaviour, as seen in recorded battles.'
+				: 'Colour is APS.'} Click a bot to see the bots that play most like it.
 		</p>
 
 		<div class="tools">
@@ -106,6 +138,36 @@
 			</form>
 		</div>
 
+		{#if data.tags && tagDefs.length > 0}
+			<div class="colour">
+				<div class="switch" role="radiogroup" aria-label="Colour by">
+					<span class="muted">Colour by</span>
+					<label
+						><input type="radio" name="colour" checked={colourBy === 'aps'} onchange={() => setColour('aps')} /> APS</label
+					>
+					<label
+						><input type="radio" name="colour" checked={colourBy === 'tags'} onchange={() => setColour('tags')} /> Behaviour</label
+					>
+				</div>
+				{#if colourBy === 'tags'}
+					<div class="chips">
+						{#each tagDefs as t (t.id)}
+							<button
+								type="button"
+								class="chip"
+								aria-pressed={!hiddenTags.includes(t.id)}
+								title={t.description}
+								onclick={() => toggleTag(t.id)}
+							>
+								<i style:background={tagDef.get(t.id)?.color}></i>{t.name}
+								<span class="muted">{tagCounts.get(t.id) ?? 0}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		{/if}
+
 		{#if unplacedWanted}
 			<p class="notice">
 				{shortName(wanted ?? '')} isn't on the map yet: it has fought fewer than a quarter of the
@@ -114,7 +176,7 @@
 		{/if}
 
 		<div class="layout">
-			<StyleMapChart {bots} {info} {selected} onselect={select} />
+			<StyleMapChart {bots} {info} {selected} onselect={select} tags={shownTags} />
 
 			<aside class="panel">
 				{#if chosen}
@@ -123,6 +185,16 @@
 					</h2>
 					{#if chosenInfo}
 						<p class="muted">#{chosenInfo.rank} · APS {formatNumber(chosenInfo.aps, 2)}</p>
+					{/if}
+					{#if data.tags}
+						{@const own = tagsOf(chosen.id)}
+						{#if own.length > 0}
+							<ul class="own-tags">
+								{#each own as t (t.id)}
+									<li><i style:background={t.color}></i><strong>{t.name}</strong>: {t.description}</li>
+								{/each}
+							</ul>
+						{/if}
 					{/if}
 					<h3>Plays most like</h3>
 					<ol class="near">
@@ -268,6 +340,64 @@
 	}
 	.notice {
 		font-size: 0.9rem;
+	}
+	.colour {
+		margin-bottom: 0.6rem;
+		font-size: 0.85rem;
+	}
+	.switch {
+		display: flex;
+		gap: 0.8rem;
+		align-items: center;
+		flex-wrap: wrap;
+	}
+	.switch label {
+		display: inline-flex;
+		gap: 0.3rem;
+		align-items: center;
+		cursor: pointer;
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3rem;
+		margin-top: 0.5rem;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		padding: 0.15rem 0.55rem;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		background: var(--panel);
+		color: var(--text);
+		font: inherit;
+		cursor: pointer;
+	}
+	.chip[aria-pressed='false'] {
+		opacity: 0.45;
+	}
+	.chip i,
+	.own-tags i {
+		display: inline-block;
+		width: 0.65rem;
+		height: 0.65rem;
+		border-radius: 50%;
+		flex: none;
+	}
+	.own-tags {
+		list-style: none;
+		margin: 0.5rem 0 0;
+		padding: 0;
+		font-size: 0.85rem;
+		color: var(--text-2);
+	}
+	.own-tags li {
+		margin-bottom: 0.3rem;
+	}
+	.own-tags i {
+		margin-right: 0.35rem;
 	}
 	.method {
 		margin-top: 1.5rem;

@@ -17,6 +17,9 @@ REFERENCE = [
     "suh.nano.AngularMirrorC", "wiki.BasicBulletShielder", "dsekercioglu.shield.ColdBreath",
     "sample.Walls", "supersample.SuperWalls", "sample.Corners", "sample.SpinBot",
     "sample.Crazy", "sample.Tracker", "sample.SittingDuck", "sample.Fire", "jk.mega.DrussGT",
+    "kawigi.sbf.FloodMicro", "kawigi.sbf.Barracuda", "kawigi.micro.Shiz", "nz.jdc.nano.NeophyteSRAL",
+    "kc.nano.Splinter", "TCMI.Enyo", "robar.nano.Mosquito", "kawigi.sbf.FloodHT",
+    "pez.micro.Aristocles", "jam.mini.Raiko", "wiki.BasicGFSurfer", "voidious.Diamond",
 ]
 
 # Tag rules on per-bot feature means. Each: (tag, feature, op, threshold, colour).
@@ -31,6 +34,17 @@ RULES = {
     "corner": lambda f: f["corner"] > 0.5 and f["speed"] < 3,
     "stationary": lambda f: f["still"] > 0.7,
     "spinner": lambda f: f["turn_rate"] > 6,
+    # Guns: shots that a model explains (within 2 degrees, clearly better than the others).
+    "head-on-gun": lambda f: f["gun_hot"] > 0.6 and f["shield_rounds"] < 0.2,
+    "linear-gun": lambda f: max(f["gun_lin"], f["gun_circ"]) > 0.3 and f["gun_hot"] < 0.3,
+    # Fires a lot, but no simple model explains the shots: guess factor, pattern matching, KNN.
+    "learning-gun": lambda f: f["fire_rate"] > 4 and f["gun_hot"] < 0.35 and f["gun_lin"] < 0.2
+    and f["gun_circ"] < 0.2 and f["shield_rounds"] < 0.2,
+    "random-orbiter": lambda f: f["lateral"] > 5.2 and 0 <= f["dist_cv"] < 0.25 and f["rev_cv"] > 0.7,
+    # Movement that answers the opponent's shots.
+    "dodger": lambda f: f["fire_react"] > 1.7 and f["rams"] < 8,
+    "stop-and-go": lambda f: f["speed_on_fire"] > 2 and f["still"] > 0.2 and f["shield_rounds"] < 0.2,
+    "oscillator": lambda f: 0 <= f["rev_cv"] < 0.35 and f["rev_rate"] > 1.5,
 }
 
 
@@ -53,7 +67,12 @@ def main():
     for b, rows in per.items():
         # Weight rounds by length so short deaths don't dominate.
         w = [max(r["turns"], 1) for r in rows]
-        bots[b] = {c: sum(r[c] * wi for r, wi in zip(rows, w)) / sum(w) for c in cols}
+        bots[b] = {}
+        for c in cols:
+            # -1 marks a value a round can't give (too few shots or reversals).
+            pairs = [(r[c], wi) for r, wi in zip(rows, w) if r[c] >= 0 or c == "approach"]
+            bots[b][c] = (sum(v * wi for v, wi in pairs) / sum(wi for _, wi in pairs)
+                          if pairs else -1.0)
         bots[b]["n"] = len(rows)
         bots[b]["shield_rounds"] = sum(
             (r["still"] > 0.85 and r["shield_react"] > 0.9) or (r["opp_bb"] > 0.4 and r["power"] < 0.3)
@@ -64,7 +83,8 @@ def main():
         vals = sorted(v[c] for v in bots.values())
         return vals[min(len(vals) - 1, int(p * len(vals)))]
 
-    show = ["shield_rounds", "rams", "approach", "close", "mirror_vel", "copy_vel", "my_bb", "opp_bb",
+    show = ["gun_hot", "gun_lin", "gun_circ", "dist_cv", "rev_rate", "rev_cv", "fire_react",
+            "speed_on_fire", "hit_rate", "dist"] if "--gun" in sys.argv else ["shield_rounds", "rams", "approach", "close", "mirror_vel", "copy_vel", "my_bb", "opp_bb",
             "shield_react", "wall", "corner", "still", "speed", "lateral", "turn_rate",
             "fire_rate", "power", "mirror_pos"]
     print("\n%-32s" % "percentile" + "".join(f"{c[:9]:>10}" for c in show))
