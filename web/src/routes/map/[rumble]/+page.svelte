@@ -203,13 +203,16 @@
 						{#each chosen.near as [j, distance] (j)}
 							{@const other = bots[j]}
 							<li>
-								<button type="button" class="link" onclick={() => select(j)}>{shortName(other.id)}</button>
-								<a
-									class="num"
-									href={resolve('/compare/[rumble]/[a]/[b]', { rumble, a: chosen.id, b: other.id })}
-									title="Compare opponent by opponent. Style distance: their results differ by about {formatNumber(distance, 1)} points per opponent once strength is taken out"
-									>{formatNumber(distance, 1)}</a
-								>
+								<!-- A row: a long name wraps beside its distance instead of pushing it down. -->
+								<span class="row">
+									<button type="button" class="link" onclick={() => select(j)}>{shortName(other.id)}</button>
+									<a
+										class="num"
+										href={resolve('/compare/[rumble]/[a]/[b]', { rumble, a: chosen.id, b: other.id })}
+										title="Compare opponent by opponent. Style distance: their results differ by about {formatNumber(distance, 1)} points per opponent once strength is taken out"
+										>{formatNumber(distance, 1)}</a
+									>
+								</span>
 							</li>
 						{/each}
 					</ol>
@@ -321,8 +324,18 @@
 	.near li {
 		padding: 0.12rem 0;
 	}
+	.near .row {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 0.5rem;
+	}
+	.near .row button {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
 	.near .num {
-		float: right;
+		flex: none;
 		font-size: 0.85rem;
 	}
 	button.link {

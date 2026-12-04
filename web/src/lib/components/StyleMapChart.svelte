@@ -80,6 +80,13 @@
 			.sort((a, b) => a.t - b.t || a.h - b.h)
 			.map((e) => e.i)
 	);
+	/**
+	 * A colour dimmed behind the selection: the same hue at one low lightness and little chroma,
+	 * so light colours (yellow, white) fade as much as dark ones; mixing toward the panel kept
+	 * their lightness order and left them vivid.
+	 */
+	const dimmed = (c: string) => `oklch(from ${c} 0.44 calc(c * 0.45) h)`;
+
 	/** Fill, ring and radius of a dot. */
 	function paint(id: string): { fill: string; ring: string | null; r: number } {
 		if (!tags) return { fill: color(id), ring: null, r: 3.5 };
@@ -237,13 +244,13 @@
 			{#if visible(x, y)}
 				{@const dim = selected !== null && i !== selected && !neighbours.includes(i)}
 				{@const p = paint(b.id)}
-				<!-- Dimmed by mixing toward the panel, not by opacity: dots stay opaque, overlaps don't blend. -->
+				<!-- Dimmed to one low lightness, not by opacity: dots stay opaque, overlaps don't blend. -->
 				<circle
 					cx={x}
 					cy={y}
 					r={p.r}
-					style:fill={dim ? `color-mix(in oklab, ${p.fill} 45%, var(--panel))` : p.fill}
-					style:stroke={p.ring ?? undefined}
+					style:fill={dim ? dimmed(p.fill) : p.fill}
+					style:stroke={p.ring ? (dim ? dimmed(p.ring) : p.ring) : undefined}
 					style:stroke-width={p.ring ? 2 : undefined}
 				/>
 			{/if}
