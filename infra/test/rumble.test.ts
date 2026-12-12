@@ -168,7 +168,7 @@ test('Lambdas: runtime, memory, timeout, concurrency, environment', () => {
 	prod.hasResourceProperties('AWS::Lambda::Function', {
 		Runtime: 'provided.al2023',
 		Architectures: ['arm64'],
-		MemorySize: 1024,
+		MemorySize: 2048,
 		Timeout: 900,
 		ReservedConcurrentExecutions: 1,
 		Environment: {
@@ -259,14 +259,15 @@ test('dev distribution has no domain and no certificate', () => {
 	assert.equal(config.ViewerCertificate, undefined);
 });
 
-test('schedules: plan, publish, cleanup, sync, map with their inputs', () => {
-	prod.resourceCountIs('AWS::Scheduler::Schedule', 5);
+test('schedules: plan, publish, cleanup, sync, map, tags with their inputs', () => {
+	prod.resourceCountIs('AWS::Scheduler::Schedule', 6);
 	const expected = {
 		'rumble-plan': ['cron(12 * * * ? *)', '{"mode":"plan"}'],
 		'rumble-publish': ['cron(30 3,9,15,21 * * ? *)', '{"mode":"publish"}'],
 		'rumble-cleanup': ['cron(45 4 * * ? *)', '{"mode":"cleanup"}'],
 		'rumble-sync': ['cron(15 5 * * ? *)', '{"mode":"sync"}'],
-		'rumble-map': ['cron(55 3 * * ? *)', '{"mode":"map"}']
+		'rumble-map': ['cron(55 3 * * ? *)', '{"mode":"map"}'],
+		'rumble-tags': ['cron(20 4 * * ? *)', '{"mode":"tags"}']
 	};
 	for (const [name, [expression, input]] of Object.entries(expected)) {
 		prod.hasResourceProperties('AWS::Scheduler::Schedule', {

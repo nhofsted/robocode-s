@@ -163,7 +163,8 @@ export class Rumble extends Construct {
 		this.batch = new LambdaFunction(this, 'Batch', {
 			...lambdaDefaults,
 			code: props.code.batch,
-			memorySize: 1024,
+			// publish outgrew 1024 MB (OOM on every run from 2026-12-06: 1,220 bots, ~775k pairings).
+			memorySize: 2048,
 			timeout: Duration.seconds(900),
 			reservedConcurrentExecutions: 1,
 			logGroup: batchLogs,
