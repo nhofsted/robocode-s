@@ -189,7 +189,8 @@ public final class RobotRandomness {
         // 2: robots' own threads on one virtual CPU per robot, sleeps on the virtual clock (ADR 0025).
         // 3: work priced per kind of instruction and JDK call, new arrays per element (ADR 0026).
         // 4: a round's start allows classic's wait of 300 CPU constants, not unlimited work (ADR 0028).
-        return 4;
+        // 5: a late start of any round skips turns from turn 1 on, as classic 1.13.0 (ADR 0031).
+        return 5;
     }
 
     /** Work counters, one per robot class loader (in classic: one per robot). */
@@ -746,7 +747,7 @@ public final class RobotRandomness {
         synchronized (PEERS) {
             PeerTurns turns = PEERS.computeIfAbsent(peer, p -> new PeerTurns());
             // The round's first execute answers its start (turn 0) with its work since then
-            // (ADR 0028). Classic's currentExecutionTime still holds the round before's turn.
+            // (ADR 0028), whatever classic's currentExecutionTime holds then (0 since 1.13.0).
             boolean first = turns.work < 0;
             long work = Math.max(0, now - (first ? roundStart : turns.work));
             turns.work = now;

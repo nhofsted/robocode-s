@@ -151,9 +151,7 @@ fn robot(
             server_message::Msg::RoundStart(r) => {
                 round = r.round as usize;
                 late = late_answers(&rounds[round], index);
-                // Late at the round's start (ADR 0028): as late as classic recorded. (In
-                // later rounds classic records none when it finds no skipped turns: it
-                // compares with the round before's last turn. Then this robot can't tell.)
+                // Late at the round's start (ADR 0028): as late as classic recorded.
                 let wakes = late.get(&0).copied();
                 answered_late = wakes.map(|_| 0);
                 let execute = v1::Execute {

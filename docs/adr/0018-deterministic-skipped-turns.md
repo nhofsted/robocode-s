@@ -1,6 +1,6 @@
 # 0018. Deterministic skipped turns from counted work
 
-- Status: Accepted (budget amended 2026-10-18; round start amended by ADR 0028, 2026-11-09)
+- Status: Accepted (budget amended 2026-10-18; round start amended by ADR 0028, 2026-11-09, and ADR 0031, 2026-12-12)
 - Date: 2026-10-17
 
 ## Context

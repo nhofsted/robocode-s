@@ -32,3 +32,4 @@
 | [0028](0028-round-start-allowance.md) | A round's start allows classic's wait, in counted work |
 | [0029](0029-style-map.md) | The style map: a fitted intransitive model, laid out with t-SNE |
 | [0030](0030-behaviour-tags.md) | Behaviour tags: what bots do in their recorded rounds, as colour on the style map |
+| [0031](0031-late-round-starts-in-every-round.md) | A late start skips turns in every round, as in classic 1.13.0 |

@@ -1,6 +1,6 @@
 # robocode-s — Engine Specification
 
-Status: **Draft** · Reference: classic Robocode **1.12.0** (written from tag `v1.11.1`, whose battle rules 1.11.2 and 1.12.0 keep, apart from 1.12.0's bullet events with hidden names, §12.2) · Last updated: 2026-11-21
+Status: **Draft** · Reference: classic Robocode **1.13.0** (written from tag `v1.11.1`, whose battle rules later versions keep, apart from 1.12.0's bullet events with hidden names, §12.2, and 1.13.0's skipped turns, §11.3) · Last updated: 2026-12-12
 
 This document specifies the battle engine precisely enough to reimplement it bit-exactly (ADR 0003). It was written from the classic sources. Source references use the form `File.java:line` and point to 1.11.1:
 - `Battle`, `BaseBattle`: `robocode.battle/src/main/java/net/sf/robocode/battle/`
@@ -525,10 +525,14 @@ When a robot executes, it gets back:
 
 ### 11.3 Skipped turns
 
-On each execute, the engine compares the current turn with the turn of the previous execute (`currentExecutionTime`, the turn the robot last woke in). Classic never resets that between rounds: a robot that answers a round's start late compares with the turn it last woke in during the round before (the round's last turn, or the turn it died or was disabled in), so it usually finds no skipped turns, and keeps its events. If turns were skipped:
+When the battle wakes a robot, the engine compares that turn with the turn it woke the robot in before (0 at a round's start, in every round). A robot that is still asleep when the round ends is interrupted, not woken, and nothing is compared. If turns in between were skipped:
 - non-critical events in the queue are cleared;
 - one `SkippedTurnEvent(turn)` is added per skipped turn (if alive);
 - more than 30 consecutive skipped turns (240 for I/O robots) halt and disable the robot.
+
+Until 1.12.0, classic kept the turn the robot last woke in across rounds, so a robot that answered a later round's start late usually found no skipped turns. 1.13.0 (#130) resets it (ADR 0031).
+
+Since 1.13.0, a robot that was still running when its commands were loaded in turn T + 1, but fell asleep in time to be woken in that same turn, also skipped turn T: it gets `SkippedTurnEvent(T)`, and keeps its other events. robocode-s has no such moment: its server takes in `Execute`s only while it waits for a turn's answers, never between loading commands and waking robots, so a robot either answered turn T in time or isn't woken in turn T + 1.
 
 In robocode-s deterministic mode, a robot's counted work decides when its execute arrives (ADR 0018): the turns it is late for are skipped as above.
 

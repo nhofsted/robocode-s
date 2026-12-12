@@ -230,8 +230,9 @@ public final class OracleHooks {
 
     /**
      * Entry of {@code RobotPeer.checkSkippedTurn()}, on the robot's thread when the battle woke
-     * it: if it last executed more than a turn ago ({@code currentExecutionTime}, before the
-     * check updates it), it answered late and skipped the turns in between. Recorded is that
+     * it: if it last executed more than a turn ago, it answered late and skipped the turns in
+     * between. Since classic 1.13.0, {@code waitForNextTurn} has already moved both turns on
+     * then ({@code lastExecutionTime}, {@code currentExecutionTime}). Recorded is the former
      * turn, the input of the check; its outcome (the {@code SkippedTurnEvent}s, a disable) is
      * recorded as events and actions, and the replay checks robocode-s's check against it.
      */
@@ -240,8 +241,8 @@ public final class OracleHooks {
             return;
         }
         try {
-            int last = (int) field(peer, "currentExecutionTime");
-            int time = (int) call(field(peer, "battle"), "getTime");
+            int last = (int) field(peer, "lastExecutionTime");
+            int time = (int) field(peer, "currentExecutionTime");
             if (time - last > 1) {
                 synchronized (OracleHooks.class) {
                     current.late[index(peer)] = last;

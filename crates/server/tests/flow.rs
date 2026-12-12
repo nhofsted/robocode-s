@@ -402,7 +402,7 @@ fn late_turns_counts_the_turns_a_robot_overran() {
     assert_eq!(late_turns(start, 0, b), 1);
     assert_eq!(late_turns(start + 7 * b - 1, 0, b), 1);
     assert_eq!(late_turns(start + 7 * b, 0, b), 2);
-    // Classic disables it past 30 skipped turns (in the first round).
+    // Classic disables it past 30 skipped turns.
     assert_eq!(late_turns(start + 36 * b - 1, 0, b), 30);
     assert_eq!(late_turns(start + 36 * b, 0, b), 31);
 }
@@ -455,15 +455,15 @@ fn deterministic_mode_disables_robots_that_start_too_slowly() {
 }
 
 #[test]
-fn a_slow_start_in_a_later_round_compares_with_the_round_before() {
+fn a_slow_start_counts_the_same_in_every_round() {
     let b = DETERMINISTIC_BUDGET_NANOS;
-    // As classic's `currentExecutionTime`, which carries over: in the second round B last
-    // woke in turn 41 of the first (when it was disabled), so waking in turn 41 again finds
-    // no skipped turn, and it isn't disabled.
+    // As classic since 1.13.0 (ADR 0031): B is late for 40 turns at the start of both rounds,
+    // and disabled in both. (Before, the second round compared with the turn B last woke in
+    // during the first, and found nothing skipped.)
     let (_, skipped, saw_death) = work_battle_rounds(0, ROUND_START_NANOS + 45 * b, 2);
-    assert!(saw_death, "disabled in the first round");
-    assert_eq!(skipped.iter().filter(|(r, _)| *r == 0).count(), 40);
-    assert!(skipped.iter().all(|(r, _)| *r == 0), "skipped {skipped:?}");
+    assert!(saw_death, "disabled");
+    let expected: Vec<_> = (0..2).flat_map(|r| (1..=40).map(move |t| (r, t))).collect();
+    assert_eq!(skipped, expected);
 }
 
 fn control(observer: &mut TcpStream, control: v1::observer_control::Control) {

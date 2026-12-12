@@ -49,8 +49,8 @@ record junior-target sample.MyFirstJuniorRobot,sample.Target,sample.PaintingRobo
 record sleeper-crazy testbots.Sleeper,sample.Crazy 11 10 & pids+=($!)
 record oversleeper-fire testbots.Oversleeper,sample.Fire 12 6 & pids+=($!)
 # Robots that work before a round's first execute (ADR 0028): within classic's 756 ms, just
-# over (late, from turn 1 on) and well over (disabled in the first round). In later rounds a
-# late start finds no skipped turns: classic compares with the round before's last turn.
+# over (late, from turn 1 on) and well over (disabled), the same in every round since classic
+# 1.13.0 (ADR 0031).
 record slowstart500-walls testbots.SlowStart500,sample.Walls 13 3 & pids+=($!)
 record slowstart800-walls testbots.SlowStart800,sample.Walls 14 3 & pids+=($!)
 record slowstart1000-walls testbots.SlowStart1000,sample.Walls 15 3 & pids+=($!)
