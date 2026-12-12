@@ -22,11 +22,9 @@ pub struct Skipped {
     pub disable: bool,
 }
 
-/// A robot that last woke in turn `last` (classic's `currentExecutionTime`) wakes in turn
-/// `turn`, alive or not; `io_robot`: it did file I/O. Within a round, `last` is the turn the
-/// robot answered. Classic never resets it between rounds, so a robot that answers a round's
-/// start late compares with the turn it last woke in the round before ([`carried_last`]).
-/// `None` if that finds no skipped turn: classic's check then does nothing, its events stay.
+/// A robot that answered turn `last` late (0: the round's start) wakes in turn `turn`, alive
+/// or not; `io_robot`: it did file I/O. `None` if it skipped no turn: classic's check then
+/// does nothing, its events stay.
 pub fn skipped(last: i64, turn: i64, alive: bool, io_robot: bool) -> Option<Skipped> {
     let max = if io_robot {
         MAX_SKIPPED_TURNS_WITH_IO
@@ -42,15 +40,6 @@ pub fn skipped(last: i64, turn: i64, alive: bool, io_robot: bool) -> Option<Skip
         events: if alive { first..turn } else { first..first },
         disable: count > max,
     })
-}
-
-/// The `last` of [`skipped`] for a robot that answered `answered` late: the turn it
-/// answered, but for the round's start (turn 0) the turn it last woke in before
-/// (`previous`, from an earlier round; 0 in the first). Classic's `RobotPeer` sets
-/// `currentExecutionTime` only in `checkSkippedTurn`, and `initializeRound` resets only
-/// `lastExecutionTime`, which the check overwrites first.
-pub fn carried_last(answered: i64, previous: i64) -> i64 {
-    if answered == 0 { previous } else { answered }
 }
 
 #[cfg(test)]
@@ -81,24 +70,11 @@ mod tests {
     }
 
     #[test]
-    fn a_late_round_start_compares_with_the_turn_before() {
-        // First round: from 0, as any late answer.
-        assert_eq!(carried_last(0, 0), 0);
-        assert_eq!(
-            skipped(carried_last(0, 0), 3, true, false).unwrap().events,
-            1..3
-        );
-        // A later round: the robot last woke in turn 900 of the round before, so waking in
-        // turn 40 finds nothing skipped, and nothing is disabled.
-        assert_eq!(skipped(carried_last(0, 900), 40, true, false), None);
-        // It died in turn 30 of the round before: turns 31 to 39 count.
-        assert_eq!(
-            skipped(carried_last(0, 30), 40, true, false)
-                .unwrap()
-                .events,
-            31..40
-        );
-        // Within a round, the turn it answered.
-        assert_eq!(carried_last(12, 900), 12);
+    fn a_late_round_start_counts_from_turn_zero() {
+        // In every round (classic 1.13.0, ADR 0031): waking in turn 1 is on time.
+        assert_eq!(skipped(0, 1, true, false), None);
+        assert_eq!(skipped(0, 3, true, false).unwrap().events, 1..3);
+        assert!(!skipped(0, 31, true, false).unwrap().disable);
+        assert!(skipped(0, 32, true, false).unwrap().disable);
     }
 }

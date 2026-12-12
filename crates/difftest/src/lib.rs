@@ -357,8 +357,8 @@ fn skip_turns(battle: &mut Battle, line: &Value, turn: i64, io: &[bool]) -> Vec<
         let Some(answered) = last.as_i64() else {
             continue;
         };
-        // Classic recorded `currentExecutionTime` (also the one carried over from the round
-        // before), and only when the check found skipped turns.
+        // The turn it last executed in (0: the round's start), recorded only when classic's
+        // check found skipped turns.
         let Some(skipped) =
             robocode_s_server::skipped::skipped(answered, turn, battle.robots[i].is_alive(), io[i])
         else {

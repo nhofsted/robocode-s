@@ -1,6 +1,6 @@
 # 0028. A round's start allows classic's wait, in counted work
 
-- Status: Accepted
+- Status: Accepted (later rounds amended by ADR 0031, 2026-12-12: classic 1.13.0 counts a late start in every round)
 - Date: 2026-11-09
 
 ## Context

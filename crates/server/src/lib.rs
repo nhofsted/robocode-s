@@ -66,8 +66,9 @@ pub const ROUND_START_NANOS: u64 = 756_000_000;
 /// Version of the deterministic rules (`RobotRandomness.rulesVersion()` on the Java side):
 /// deterministic battles need a robot host that follows the same ones. Version 2: robots'
 /// own threads run on one virtual CPU per robot (ADR 0025). Version 3: work prices per kind
-/// (ADR 0026). Version 4: a round's start allows [`ROUND_START_NANOS`] (ADR 0028).
-pub const DETERMINISTIC_RULES: u32 = 4;
+/// (ADR 0026). Version 4: a round's start allows [`ROUND_START_NANOS`] (ADR 0028). Version 5:
+/// a late start of any round skips turns from turn 1 on, not only the first's (ADR 0031).
+pub const DETERMINISTIC_RULES: u32 = 5;
 
 /// How many turns late a robot's `Execute` for `turn` counts in deterministic mode, after
 /// `work` nanoseconds of counted work. As classic, which waits a budget for each robot each
@@ -322,10 +323,6 @@ struct Link {
     late_execute: Option<(i64, v1::Execute)>,
     /// The turn of the `Tick` a robot answered late; it skipped the turns after it.
     answered_late: Option<i64>,
-    /// The turn the robot last woke in, as classic's `currentExecutionTime`, which carries
-    /// over into the next round: a late answer to a round's start compares with it
-    /// ([`skipped::carried_last`]).
-    last_woken: i64,
     /// A robot from an IDE ([`RobotEntry::debug`]): never timed.
     debug: bool,
     /// The robot said it started threads of its own (`Execute.threads`).
@@ -1035,14 +1032,7 @@ impl<'a> BattleLoop<'a> {
                 break;
             }
         }
-        let last_turn = self.battle().time;
         for i in 0..self.links.len() {
-            // Classic interrupts a robot still asleep in `executeImpl` (here: one whose
-            // `Execute` is awaited or held), and its `checkSkippedTurn` runs once more.
-            let link = &mut self.links[i];
-            if link.active && (link.awaiting.is_some() || link.late_execute.is_some()) {
-                link.last_woken = last_turn;
-            }
             self.send(i, server_message::Msg::RoundOver(v1::RoundOver { round }));
         }
         let result = recording::round_result(self.battle());
@@ -1339,7 +1329,7 @@ impl<'a> BattleLoop<'a> {
             };
             let skipped = answered_late.and_then(|answered| {
                 skipped::skipped(
-                    skipped::carried_last(answered, self.links[i].last_woken),
+                    answered,
                     turn,
                     self.battle().robots[i].is_alive(),
                     self.links[i].io_robot,
@@ -1421,8 +1411,6 @@ impl<'a> BattleLoop<'a> {
                 paint_enabled: link.paint_enabled,
                 budget_nanos: budget,
             };
-            // Classic's `checkSkippedTurn` runs as the robot wakes with this.
-            link.last_woken = turn;
             if running {
                 link.awaiting = Some(turn);
             } else {

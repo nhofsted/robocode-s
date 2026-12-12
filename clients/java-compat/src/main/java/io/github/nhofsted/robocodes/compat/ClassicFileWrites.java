@@ -20,7 +20,7 @@ import java.io.IOException;
 
 /**
  * Classic's thread manager with 1.11.1's {@link #createRobotFileStream}, which opens a
- * robot's {@code RobocodeFileOutputStream}: 1.11.2 added a check there (1.12.0 keeps it),
+ * robot's {@code RobocodeFileOutputStream}: 1.11.2 added a check there (1.13.0 still has it),
  * outside its security switch, that the file is directly in the robot's data folder, and
  * punishes the robot otherwise (ADR 0027). That changes battles: cf.RiO.RiOx 4.2.1 and hadur2.Hadur 3.12
  * write {@code getDataDirectory() + "\\" + name}, which is in the data folder on Windows

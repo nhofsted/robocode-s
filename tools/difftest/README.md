@@ -4,7 +4,7 @@ Differential testing against classic Robocode (design §13).
 
 ## Oracle
 
-`Oracle` runs a battle in classic Robocode 1.12.0 (the official jars from Maven Central), configured as the robot host configures it (`NOSECURITY=true` and `ClassicFileWrites`, ADR 0027), and records every turn as JSON Lines. These recordings are the reference that the robocode-s engine is compared against.
+`Oracle` runs a battle in classic Robocode 1.13.0 (the official jars from Maven Central), configured as the robot host configures it (`NOSECURITY=true` and `ClassicFileWrites`, ADR 0027), and records every turn as JSON Lines. These recordings are the reference that the robocode-s engine is compared against.
 
 ```sh
 ./gradlew :tools:difftest:run --args="--robots sample.Fire,sample.Walls --seed 42 --rounds 10 --out /tmp/fire-walls-42.jsonl.gz"
@@ -31,7 +31,7 @@ Same seed and robots give a **byte-identical** recording. This is verified by `O
 3. **`RANDOMSEED`:** seeds classic's own randomness (start positions, robot order each turn).
 4. **The determinism agent (`clients/java-determinism`):** classic cannot seed robots' own `Math.random()` on modern JVMs, and never seeded `new Random()`. The agent gives each robot its own stream, derived from the battle seed and the robot's name (ADR 0009). robocode-s runners use the same derivation, so robots draw the same numbers in both systems.
 
-5. **Classic patches (`ClassicPatches`):** `Utils.getRandom()` returns the robot's own generator on robot threads, as in robocode-s (ADR 0010). And a timing fix: `RobotPeer.startRound` in classic 1.11.1 and 1.11.2 has a lost-wakeup race. If a robot falls asleep before the battle thread starts waiting for it, the battle waits for the full timeout: 10 minutes with `-Ddebug=true`. The difftest jar is also loaded as an agent that makes this one wait conditional, as classic's `waitSleeping` already does. This changes timing only, never results.
+5. **Classic patches (`ClassicPatches`):** `Utils.getRandom()` returns the robot's own generator on robot threads, as in robocode-s (ADR 0010). And a timing fix: `RobotPeer.startRound` in classic (1.11.1 to 1.13.0) has a lost-wakeup race. If a robot falls asleep before the battle thread starts waiting for it, the battle waits for the full timeout: 10 minutes with `-Ddebug=true`. The difftest jar is also loaded as an agent that makes this one wait conditional, as classic's `waitSleeping` already does. This changes timing only, never results.
 
 The oracle checks 1, 2, 4 and 5 at startup and refuses to run without them. The Gradle `run` task sets everything up.
 
@@ -53,7 +53,7 @@ Each `turn` line also has, per robot (in index order), what classic's engine did
 - `remaining`: the remaining body/gun/radar turn and distance reported back at the end of the turn (`publishStatus`); `null` for dead robots, for the same reason.
 - `events`: every event the engine generates for the robot, in order, with all fields (radians; bullets with id, owner, victim, position, power and active flag). Classic only queues an event while the robot's thread runs, which is timing-dependent shortly after a death; delivery is the server's job in robocode-s. A late robot's `SkippedTurnEvent`s are among them, in the turn it woke in, after that turn's other events.
 - `actions` (only when something happened): what robot threads did to their robot in the turn, `drainEnergy` or `disable:<reason>` (`disable:SKIPPED_TOO_MANY_TURNS` for a robot over the skipped-turn limit).
-- `late` (format 4, only when a robot answered late): per robot, the turn it last executed in, or `null`. It is what classic's `checkSkippedTurn` started from when the battle woke the robot (`currentExecutionTime`), so the replay can apply the same lateness to the engine and check the server's logic (`robocode_s_server::skipped`) against classic's events and disables. The deterministic oracle makes a robot late by its counted work and its main thread's sleeps (ADR 0018, 0025). A late answer to a round's start compares with the turn the robot last woke in during the round before: classic never resets `currentExecutionTime`, so it is recorded only when that check finds skipped turns (ADR 0028).
+- `late` (format 4, only when a robot answered late): per robot, the turn it last executed in, or `null`. It is what classic's `checkSkippedTurn` started from when the battle woke the robot (`lastExecutionTime`), so the replay can apply the same lateness to the engine and check the server's logic (`robocode_s_server::skipped`) against classic's events and disables. The deterministic oracle makes a robot late by its counted work and its main thread's sleeps (ADR 0018, 0025). A late answer to a round's start compares with the turn the robot last woke in during the round before: classic never resets `currentExecutionTime`, so it is recorded only when that check finds skipped turns (ADR 0028).
 
 Format 3 recordings (without `late`) still replay, but only battles in which no robot skipped a turn.
 

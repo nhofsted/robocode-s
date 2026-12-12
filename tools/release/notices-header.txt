@@ -14,10 +14,10 @@ java-compat and java-determinism jars, EPL-2.0) together with these libraries,
 unmodified, as separate files:
 
   robocode.api, robocode.core, robocode.host, robocode.repository,
-  robocode.battle 1.12.0
+  robocode.battle 1.13.0
       Classic Robocode, Copyright (c) 2001-2026 Mathew A. Nelson and Robocode
       contributors. Eclipse Public License 1.0 (text below).
-      Source: https://github.com/robo-code/robocode (tag v1.12.0);
+      Source: https://github.com/robo-code/robocode (tag v1.13.0);
       https://robocode.sourceforge.io/
       Binaries: Maven Central, net.sf.robocode.
 
@@ -33,7 +33,7 @@ unmodified, as separate files:
       Copyright (c) PicoContainer Organization. All rights reserved.
       BSD License (3-clause; text below). http://www.picocontainer.com/
 
-  kotlin-stdlib 2.4.21
+  kotlin-stdlib 2.5.0
       Copyright JetBrains s.r.o. and Kotlin Programming Language contributors.
       Apache License 2.0 (text below). https://kotlinlang.org/
 
