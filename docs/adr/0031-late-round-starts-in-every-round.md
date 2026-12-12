@@ -1,6 +1,6 @@
 # 0031. A late start skips turns in every round, as in classic 1.13.0
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context
@@ -22,7 +22,7 @@ Follow classic 1.13.0, in both modes, as deterministic rules version 5 (`DETERMI
 - **Server:** a late answer to a round's start counts from turn 0 in every round. The turn a robot last woke in is no longer carried over (`skipped::carried_last` and `Link::last_woken` are gone).
 - **Round-start allowance, budgets and work cutoff** stay as ADR 0018 and ADR 0028 have them. A robot that reaches the cutoff in a later round is now late for more turns than any robot may skip, as in the first round, so classic would disable it too once it executes (a true endless loop never does; it idles in classic and crashes here, ADR 0018).
 - **Classic oracle:** runs 1.13.0. Its `checkSkippedTurn` hook reads `lastExecutionTime`, as 1.13.0 moves both turns on before the check.
-- **`ENGINE_VERSION` stays 1** (proposed, the owner's decision, as for rules 2 to 4): see Measured.
+- **`ENGINE_VERSION` stays 1** (the owner's decision, 2026-12-12, as for rules 2 to 4): see Measured.
 
 ## Consequences
 

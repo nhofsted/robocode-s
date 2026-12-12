@@ -7,7 +7,7 @@
 //! and the battles the new prices change are purged and fought again (rumble-backend §12.4).
 //! Rules 4 (ADR 0028, the round start's allowance) keeps it for now: it changes only battles
 //! of robots that work for more than 756 ms before a round's first execute (the owner's
-//! decision, 2026-11-09). Rules 5 (ADR 0031) keeps it too, proposed: it changes only later
+//! decision, 2026-11-09). Rules 5 (ADR 0031) keeps it too (the owner's decision, 2026-12-12): it changes only later
 //! rounds of the same robots.
 
 use robocode_s_engine::ENGINE_VERSION;
