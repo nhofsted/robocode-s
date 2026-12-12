@@ -28,3 +28,13 @@ The rumble keeps 1v1 recordings (M6): each bot has rounds against its best, wors
 - Tags change as recordings change (new opponents, new versions): a bot near a threshold can gain or lose one.
 - Changing a detector means bumping `FEATURES_VERSION`, which re-reads every picked track on the next run (about 25,000 GETs; split over runs if the budget runs out).
 - The thresholds are judged by how tags cluster on the map; new tags should pass the same check before they are shown.
+
+## Amendment 2026-12-12: shots hidden in wall hits
+
+Some bots fire on the turn they bump into a wall at speed 2, which costs nothing: the opponent sees one energy drop and takes it for wall damage. A 14th tag, "Hides its shots" (`shot-hider`), shows it.
+
+- **Detector** (`style::Shots`): a bullet born on the turn of its owner's wall hit, whose power less the largest wall damage the speed before allows is under 0.1. A bot hides its shots from an opponent if that holds for at least 5 of them and a tenth, and for over three times its wall hits per turn around its shots.
+- **Judged per opponent, over all recordings.** frst.Incognito 1.1 hides all its shots from kc.mega.BeepBoop and none from its other 164 recorded opponents, so averages bury it and a sample of 20 opponents misses it. One opponent is enough for the tag. The owner preferred reading everything to a list of opponents known to fall for it.
+- **Measurements.** Incognito against BeepBoop: 114 of 114 shots. The sample of 2026-12-04 (1,218 bots, without Incognito): no pairing passes. Development versions run locally: DumDum hides 69% from BeepBoop and tries it on every opponent early on; Hadur hides all from BeepBoop, none from four others.
+- **Cost.** 1.1 million recorded rounds at first, read in several runs (each pairing's first round before any's second), then only new ones; `state/e<E>/tags/1v1-shots.json` keeps the counts per pairing. The other tags still come from the sampled rounds and their cache.
+- **Not checked by clustering** as the other tags were: too few bots do it. It is kept because the behaviour is unmistakable, not because it explains the map.

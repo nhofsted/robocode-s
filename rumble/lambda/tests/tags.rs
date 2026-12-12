@@ -3,9 +3,11 @@
 //! The batch `tags` mode: tracks found through the recordings index files, features cached
 //! per track, the time budget, and the published file.
 
-use robocode_s_replay::{POS_SCALE, RobotFrame, RobotState, Track, encode};
+use robocode_s_replay::{
+    BulletTrack, ENERGY_SCALE, POS_SCALE, RobotFrame, RobotState, Track, encode,
+};
 use rumble_core::store::MemStore;
-use rumble_core::tags::{FeatureCache, StyleTags};
+use rumble_core::tags::{FeatureCache, ShotCache, StyleTags};
 use rumble_lambda::batch::tags::TagsReport;
 use rumble_lambda::batch::{Batch, Mode, Services};
 use rumble_lambda::cloudfront::MemCdn;
@@ -168,8 +170,12 @@ fn tags_from_recordings_cached_per_track() {
             .all(|r| r[0].is_some() && r[1].is_some())
     );
 
+    // The shots are counted in all recordings.
+    assert_eq!((first.shots_read, first.shots_pending), (10, 0));
+
     // A second run reads nothing new.
-    assert_eq!(world.run(u64::MAX).tracks_read, 0);
+    let second = world.run(u64::MAX);
+    assert_eq!((second.tracks_read, second.shots_read), (0, 0));
 }
 
 #[test]
@@ -217,6 +223,7 @@ fn tags_need_enough_rounds_and_respect_the_budget() {
     world.tick.store(10, Ordering::SeqCst);
     let starved = world.run(5);
     assert_eq!((starved.tracks_read, starved.tracks_pending), (0, 20));
+    assert_eq!((starved.shots_read, starved.shots_pending), (0, 20));
     world.tick.store(0, Ordering::SeqCst);
 
     let report = world.run(u64::MAX);
@@ -232,4 +239,115 @@ fn tags_need_enough_rounds_and_respect_the_budget() {
             .get("b.Mover")
             .is_some_and(|t| t.contains(&"stationary".to_string()))
     );
+}
+
+/// A round in which robot `me` brakes from speed 4 into the left wall every 20 turns and
+/// fires 1.59 on the turn of each hit; the other robot stands still.
+fn hiding_track(me: usize) -> Vec<u8> {
+    let frames = (0..300i64)
+        .map(|t| {
+            let k = t % 20;
+            let gap = if k < 10 { 4 * k } else { (19 - k) * 4 + 2 };
+            let hider = RobotFrame {
+                state: if t > 0 && k == 0 {
+                    RobotState::HitWall
+                } else {
+                    RobotState::Active
+                },
+                x: (18 + if k == 0 { 0 } else { gap }) * POS_SCALE,
+                y: 300 * POS_SCALE,
+                energy: 100,
+                ..Default::default()
+            };
+            let other = RobotFrame {
+                x: 700 * POS_SCALE,
+                y: 300 * POS_SCALE,
+                energy: 100,
+                ..Default::default()
+            };
+            if me == 0 {
+                vec![hider, other]
+            } else {
+                vec![other, hider]
+            }
+        })
+        .collect();
+    let bullets = (1..14)
+        .map(|i| BulletTrack {
+            owner: me as u8,
+            born: i * 20,
+            x: 18 * POS_SCALE,
+            y: 300 * POS_SCALE,
+            heading: 0,
+            power: 159 * ENERGY_SCALE / 100,
+            end: None,
+        })
+        .collect();
+    encode(&Track {
+        engine_version: 1,
+        width: 800,
+        height: 600,
+        gun_cooling_milli: 100,
+        frames,
+        bullets,
+    })
+}
+
+/// Many opponents, one of which (beyond those the averages come from) the bot hides its shots
+/// from, in a round the averages don't sample.
+#[test]
+fn shots_hidden_from_a_single_opponent_are_found_in_all_recordings() {
+    for hider in [0usize, 1] {
+        let world = world();
+        // m.Hider sorts before its opponents, and is robot `hider` in every track.
+        let opponents: Vec<String> = (0..30).map(|i| format!("o.Opp{i:02}")).collect();
+        let pairs: Vec<serde_json::Value> = opponents
+            .iter()
+            .map(|opp| {
+                let rounds: Vec<serde_json::Value> = (0..4)
+                    .map(|i| json!([format!("b-{i}"), i, "1", 100, hider]))
+                    .collect();
+                json!({"opp": opp, "oppVersion": "1.0", "oppSha16": "00ff", "rounds": rounds})
+            })
+            .collect();
+        let index = json!({"schema": 1, "engine": 1, "bot": "m.Hider", "version": "1.0",
+            "sha16": "cccc", "pairs": pairs});
+        let seen = json!({"schema": 1, "engine": 1, "bot": "o.Opp01", "version": "1.0",
+            "sha16": "00ff", "pairs": [{"opp": "m.Hider", "oppVersion": "1.0", "oppSha16": "cccc",
+            "rounds": (0..4).map(|i| json!([format!("b-{i}"), i, "1", 100, 1 - hider])).collect::<Vec<_>>()}]});
+        let rankings = json!({"schema": 1, "rumble": "1v1", "generatedAt": "2026-12-04T00:00:00Z",
+            "engineVersion": 1, "bots": [row("m.Hider", 1), row("o.Opp01", 2)]});
+        for (key, value) in [
+            ("data/v1/rec/1v1/m.Hider.json", &index),
+            ("data/v1/rec/1v1/o.Opp01.json", &seen),
+            ("data/v1/rankings/1v1.json", &rankings),
+        ] {
+            let bytes = serde_json::to_vec(value).unwrap();
+            put(&world.objects, Bucket::Site, key, &bytes);
+        }
+        let plain = track();
+        let hiding = hiding_track(hider);
+        for opp in &opponents {
+            for i in 0..4 {
+                let key = format!("rec/e1/1v1/m.Hider_cccc/{opp}_00ff/b-{i}.track");
+                let hides = opp == "o.Opp01" && i == 3;
+                let bytes = if hides { &hiding } else { &plain };
+                put(&world.objects, Bucket::Jars, &key, bytes);
+            }
+        }
+        // Both indexes list o.Opp01's rounds; they are read once.
+        assert_eq!(world.run(u64::MAX).shots_read, 120);
+        let cache: ShotCache = world.json(Bucket::State, "state/e1/tags/1v1-shots.json");
+        let shots = &cache.pairings["rec/e1/1v1/m.Hider_cccc/o.Opp01_00ff"];
+        assert_eq!(shots.0.len(), 4);
+        assert_eq!(shots.1, [[13, 13, 0], [0, 0, 0]]);
+        let file: StyleTags = world.json(Bucket::Site, "data/v1/tags/1v1.json");
+        assert!(file.bots["m.Hider"].contains(&"shot-hider".to_string()));
+        assert!(
+            !file
+                .bots
+                .get("o.Opp01")
+                .is_some_and(|t| t.contains(&"shot-hider".to_string()))
+        );
+    }
 }

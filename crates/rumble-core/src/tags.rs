@@ -2,12 +2,13 @@
 
 //! Behaviour tags (ADR 0030): `data/v1/tags/<division>.json`, what each bot does in its
 //! recorded rounds (`robocode_s_replay::style`), for the style map's "Colour by behaviour".
-//! This module holds the file, its keys, the cache of per-round features and which rounds
-//! a bot is judged by ([`pick`]); the batch `tags` mode reads the tracks.
+//! This module holds the file, its keys, the cache of per-round features, which rounds a
+//! bot's averages come from ([`pick`]) and the shots counted in all its rounds
+//! ([`ShotCache`]); the batch `tags` mode reads the tracks.
 
 use crate::ids::Division;
 use crate::publish::DATA_PREFIX;
-use crate::recordings::OneVsOneFile;
+use crate::recordings::{OneVsOneFile, Pair};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -56,6 +57,70 @@ pub struct FeatureCache {
     pub tracks: BTreeMap<String, [Option<Vec<f64>>; 2]>,
 }
 
+/// The shots counted in all recordings (`robocode_s_replay::style::Shots`) in the state
+/// bucket.
+pub fn shots_key(engine: u32, division: Division) -> String {
+    format!("state/e{engine}/tags/{}-shots.json", division.as_str())
+}
+
+/// The shots of every recorded pairing, by its key prefix ([`pairings`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShotCache {
+    /// `robocode_s_replay::style::SHOTS_VERSION` of the counts: another version is dropped.
+    pub shots_version: u32,
+    pub pairings: BTreeMap<String, PairingShots>,
+}
+
+/// The rounds counted (track file names without `.track`), and `[fired, hidden, around]` over
+/// them of the pairing's first-sorting bot and of the other.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PairingShots(pub Vec<String>, pub [[u32; 3]; 2]);
+
+/// A bot's recorded rounds against one opponent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pairing {
+    /// The tracks' key prefix, the same in both bots' indexes.
+    pub dir: String,
+    /// 0 if the bot is the first-sorting of the two, else 1.
+    pub side: usize,
+    /// Each round's track file name (without `.track`) and the robot index in it of the
+    /// first-sorting bot.
+    pub rounds: Vec<(String, u8)>,
+}
+
+/// All recorded pairings of a bot.
+pub fn pairings(file: &OneVsOneFile) -> Vec<Pairing> {
+    file.pairs
+        .iter()
+        .filter(|p| !p.rounds.is_empty())
+        .map(|p| {
+            let side = usize::from(file.bot > p.opp);
+            Pairing {
+                dir: pairing_dir(file, p),
+                side,
+                rounds: p
+                    .rounds
+                    .iter()
+                    .map(|r| (r.0.clone(), if side == 0 { r.4 } else { 1 - r.4.min(1) }))
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// The key prefix of a pairing's tracks: the bot whose id sorts first comes first.
+fn pairing_dir(file: &OneVsOneFile, p: &Pair) -> String {
+    let me = format!("{}_{}", file.bot, file.sha16);
+    let opp = format!("{}_{}", p.opp, p.opp_sha16);
+    let (a, b) = if file.bot <= p.opp {
+        (me, opp)
+    } else {
+        (opp, me)
+    };
+    format!("rec/e{}/1v1/{a}/{b}", file.engine)
+}
+
 /// A round a bot is judged by: the track's key and the bot's robot index in it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Pick {
@@ -68,18 +133,12 @@ pub struct Pick {
 /// put as recordings are added).
 pub fn pick(file: &OneVsOneFile) -> Vec<Pick> {
     let pairs: Vec<_> = file.pairs.iter().filter(|p| !p.rounds.is_empty()).collect();
-    let me_dir = format!("{}_{}", file.bot, file.sha16);
     let mut picks = Vec::new();
     for p in spread(&pairs, OPPONENTS) {
-        let opp_dir = format!("{}_{}", p.opp, p.opp_sha16);
-        let (a, b) = if file.bot <= p.opp {
-            (&me_dir, &opp_dir)
-        } else {
-            (&opp_dir, &me_dir)
-        };
+        let dir = pairing_dir(file, p);
         for r in spread(&p.rounds, ROUNDS_PER_OPPONENT) {
             picks.push(Pick {
-                key: format!("rec/e{}/1v1/{a}/{b}/{}.track", file.engine, r.0),
+                key: format!("{dir}/{}.track", r.0),
                 me: r.4,
             });
         }
@@ -142,6 +201,16 @@ mod tests {
             vec![Pick {
                 key: "rec/e1/1v1/a.First_00ff/m.Me_abcd/a-0.track".into(),
                 me: 0
+            }]
+        );
+        // The same pairing from the other side: the opponent sorts first, and is robot 1
+        // where the bot is robot 0.
+        assert_eq!(
+            pairings(&small),
+            vec![Pairing {
+                dir: "rec/e1/1v1/a.First_00ff/m.Me_abcd".into(),
+                side: 1,
+                rounds: vec![("a-0".into(), 1)]
             }]
         );
     }
