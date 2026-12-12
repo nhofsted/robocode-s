@@ -538,11 +538,11 @@ impl Shots {
         shots
     }
 
-    /// Whether it hid its shots from this opponent: at least 5 and a tenth of them, and far
+    /// Whether it hid its shots from this opponent: at least 10 and a tenth of them, and far
     /// more than its wall hits around its shots (a robot that scrapes along walls hits them
-    /// at any time).
+    /// at any time). With 5, one of the 286,000 sides of pairings passed by chance.
     pub fn hides(&self) -> bool {
-        self.hidden >= 5 && self.hidden * 10 >= self.fired && self.hidden * 4 > self.around * 3
+        self.hidden >= 10 && self.hidden * 10 >= self.fired && self.hidden * 4 > self.around * 3
     }
 }
 
@@ -814,9 +814,9 @@ mod tests {
             hidden,
             around,
         };
-        assert!(shots(50, 5, 0).hides());
-        assert!(!shots(4, 4, 0).hides(), "too few");
-        assert!(!shots(51, 5, 0).hides(), "too rare");
+        assert!(shots(100, 10, 0).hides());
+        assert!(!shots(23, 9, 1).hides(), "too few");
+        assert!(!shots(101, 10, 0).hides(), "too rare");
         assert!(!shots(20, 18, 72).hides(), "scrapes along a wall");
     }
 }
