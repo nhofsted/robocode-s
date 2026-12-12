@@ -111,6 +111,14 @@ fn angle_diff(a: f64, b: f64) -> f64 {
     d.min(2.0 * PI - d)
 }
 
+/// The turns of a 1v1 track with both robots alive.
+fn both_alive(t: &Track) -> usize {
+    t.frames
+        .iter()
+        .take_while(|f| f[0].state != RobotState::Dead && f[1].state != RobotState::Dead)
+        .count()
+}
+
 /// `a / b`, or `-1` (not given) when there are fewer than 5 cases.
 fn share(a: f64, b: f64) -> f64 {
     if b >= 5.0 { a / b } else { -1.0 }
@@ -144,11 +152,7 @@ pub fn features(t: &Track, me: usize) -> Option<Features> {
     let op = 1 - me;
     // The field is in pixels, positions in POS_SCALE units.
     let (w, h) = (t.width as f64, t.height as f64);
-    let n = t
-        .frames
-        .iter()
-        .take_while(|f| f[0].state != RobotState::Dead && f[1].state != RobotState::Dead)
-        .count();
+    let n = both_alive(t);
     if n < 20 {
         return None;
     }
@@ -483,6 +487,65 @@ fn waves(
     ]
 }
 
+/// Bump when [`Shots::of`] changes: cached counts of another version are recomputed.
+pub const SHOTS_VERSION: u32 = 1;
+
+/// A robot's shots in its rounds against one opponent, and those hidden in wall hits. Robots
+/// see a shot only as an energy drop, and most take the largest wall damage the last speed
+/// allows off it first: a shot fired on the turn of the hit that leaves less than 0.1, the
+/// lowest bullet power, goes unseen. Some bots do it only against opponents they know to fall
+/// for it, so it is judged per opponent and not averaged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shots {
+    pub fired: u32,
+    pub hidden: u32,
+    /// Wall hits in the two turns before and the two after each shot, summed: four times what
+    /// `hidden` would be about by chance.
+    pub around: u32,
+}
+
+impl Shots {
+    /// The shots of robot `me` (0 or 1) in a 1v1 track (none in other tracks).
+    pub fn of(t: &Track, me: usize) -> Shots {
+        let mut shots = Shots::default();
+        if me > 1 || t.frames.first().is_none_or(|f| f.len() != 2) {
+            return shots;
+        }
+        let n = both_alive(t);
+        let hit = |f: usize| f < n && t.frames[f][me].state == RobotState::HitWall;
+        for b in &t.bullets {
+            let f = b.born as usize;
+            if b.owner as usize != me || f < 3 || f >= n {
+                continue;
+            }
+            shots.fired += 1;
+            shots.around += [f - 2, f - 1, f + 1, f + 2]
+                .iter()
+                .filter(|&&k| hit(k))
+                .count() as u32;
+            if !hit(f) {
+                continue;
+            }
+            let (x, y) = pos(t, f - 1, me);
+            let (x0, y0) = pos(t, f - 2, me);
+            let speed = ((x - x0).powi(2) + (y - y0).powi(2)).sqrt();
+            // A wall hit costs speed / 2 - 1; the robot may have sped up by 1 since.
+            let damage = ((speed + 1.0).min(8.0) / 2.0 - 1.0).max(0.0);
+            if speed > 1.0 && (b.power as f64 / ENERGY_SCALE as f64) - damage < 0.1 {
+                shots.hidden += 1;
+            }
+        }
+        shots
+    }
+
+    /// Whether it hid its shots from this opponent: at least 5 and a tenth of them, and far
+    /// more than its wall hits around its shots (a robot that scrapes along walls hits them
+    /// at any time).
+    pub fn hides(&self) -> bool {
+        self.hidden >= 5 && self.hidden * 10 >= self.fired && self.hidden * 4 > self.around * 3
+    }
+}
+
 /// Rounds a bot needs for tags.
 pub const MIN_ROUNDS: usize = 6;
 /// Rounds without shielding a bot needs for the shadow tag.
@@ -500,6 +563,9 @@ pub struct Profile {
     /// How much more often than the control it is in its bullets' shadows, from rounds
     /// without shielding (`-1` with fewer than 10).
     pub shadow_lift: f64,
+    /// Whether it hides its shots from at least one opponent ([`Shots::hides`]): from all its
+    /// recordings, so the caller sets it (`false` from [`Profile::of`]).
+    pub hides_shots: bool,
 }
 
 impl Profile {
@@ -546,6 +612,7 @@ impl Profile {
             } else {
                 -1.0
             },
+            hides_shots: false,
         })
     }
 }
@@ -577,6 +644,12 @@ pub const TAGS: &[Tag] = &[
         name: "Shields when it can",
         description: "Shoots the opponent's bullets out of the air against some opponents (simple guns), moves against others.",
         rule: |p| (0.2..0.6).contains(&p.shield_rounds) && p.mean.opp_bb > 0.3,
+    },
+    Tag {
+        id: "shot-hider",
+        name: "Hides its shots",
+        description: "Fires at the moment it bumps into a wall, so the opponent takes the energy drop for wall damage (against at least one opponent).",
+        rule: |p| p.hides_shots,
     },
     Tag {
         id: "surfer",
@@ -657,4 +730,93 @@ pub fn tags(profile: &Profile) -> Vec<&'static str> {
         .filter(|t| (t.rule)(profile))
         .map(|t| t.id)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RobotFrame;
+
+    /// A 400-turn round in which robot 0 drives at the left wall, brakes into it and backs
+    /// off, every 20 turns, firing `offset` turns after each hit; robot 1 stands still.
+    fn bumper(offset: i64, power: f64) -> Track {
+        // Distance to the wall over a cycle: 1 px of gap closed from speed 4 at speed 2.
+        let gap = |k: i64| match k {
+            0 => 0,
+            1..=9 => 4 * k,
+            _ => (19 - k) * 4 + 2,
+        };
+        let frames = (0..400i64)
+            .map(|t| {
+                let k = t % 20;
+                vec![
+                    RobotFrame {
+                        state: if t > 0 && k == 0 {
+                            RobotState::HitWall
+                        } else {
+                            RobotState::Active
+                        },
+                        x: (18 + gap(k)) * POS_SCALE,
+                        y: 300 * POS_SCALE,
+                        energy: 100,
+                        ..Default::default()
+                    },
+                    RobotFrame {
+                        x: 700 * POS_SCALE,
+                        y: 300 * POS_SCALE,
+                        energy: 100,
+                        ..Default::default()
+                    },
+                ]
+            })
+            .collect();
+        let bullets = (1..19)
+            .map(|i| BulletTrack {
+                owner: 0,
+                born: (i * 20 + offset) as u32,
+                x: 18 * POS_SCALE,
+                y: 300 * POS_SCALE,
+                heading: BULLET_ANGLE_STEPS / 4,
+                power: (power * ENERGY_SCALE as f64) as i64,
+                end: None,
+            })
+            .collect();
+        Track {
+            engine_version: 1,
+            width: 800,
+            height: 600,
+            gun_cooling_milli: 100,
+            frames,
+            bullets,
+        }
+    }
+
+    #[test]
+    fn a_shot_on_the_turn_of_a_wall_hit_is_hidden_if_the_damage_could_explain_it() {
+        let shots = |offset, power| Shots::of(&bumper(offset, power), 0);
+        // The speed before is 4: at most 1.5 of damage, so 1.59 leaves 0.09.
+        let hider = shots(0, 1.59);
+        assert_eq!((hider.fired, hider.hidden, hider.around), (18, 18, 0));
+        assert!(hider.hides());
+        assert_eq!(shots(0, 1.7).hidden, 0);
+        // A turn off, the opponent sees it.
+        for offset in [-1, 1] {
+            let s = shots(offset, 1.59);
+            assert_eq!((s.fired, s.hidden, s.around), (18, 0, 18), "{offset}");
+        }
+        assert_eq!(Shots::of(&bumper(0, 1.59), 1), Shots::default());
+    }
+
+    #[test]
+    fn hiding_takes_enough_shots_that_are_no_chance_hits() {
+        let shots = |fired, hidden, around| Shots {
+            fired,
+            hidden,
+            around,
+        };
+        assert!(shots(50, 5, 0).hides());
+        assert!(!shots(4, 4, 0).hides(), "too few");
+        assert!(!shots(51, 5, 0).hides(), "too rare");
+        assert!(!shots(20, 18, 72).hides(), "scrapes along a wall");
+    }
 }
