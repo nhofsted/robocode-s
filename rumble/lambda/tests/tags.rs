@@ -232,7 +232,7 @@ fn tags_need_enough_rounds_and_respect_the_budget() {
     let file: StyleTags = world.json(Bucket::Site, "data/v1/tags/1v1.json");
     assert_eq!(
         file.bots.get("a.Sitter").map(Vec::as_slice),
-        Some(&["stationary".to_string()][..])
+        Some(&["rarely-fires".to_string(), "stationary".to_string()][..])
     );
     assert!(
         !file

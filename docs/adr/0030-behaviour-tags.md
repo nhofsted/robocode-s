@@ -51,3 +51,13 @@ Four new tags, and shielding judged per opponent. All come from counts per pairi
 - **"Misses hidden shots"** (`misses-hidden-shots`, 10 bots): shots hidden in wall hits (20 or more, 10 hits) hit it at least twice as often as the same bot's others. Being shot at that way is no evidence: DumDum 1.5 tries it on most opponents. BeepBoop: 50% against 4%.
 - **Order.** The tags about what works against a bot come last, so they colour a bot on the map only if it has no other tag.
 - **Cost.** The new counts (`DUELS_VERSION` 2) re-read all recordings once, over several runs; until then the tags judged per opponent are incomplete.
+
+## Amendment 2026-12-13: close fighters and bots that rarely fire
+
+Candidates measured on all 1v1 recordings, with the share of a tagged bot's 10 nearest style neighbours that have the tag against the tag's base rate.
+
+- **"Close fighter"** (`close-fighter`, 36 bots): under 225 pixels from its opponent on average, rammers left out: 27% against 3.0%. Distances have no gap (one hump around 360 pixels); the cut is where clustering drops.
+- **"Rarely fires"** (`rarely-fires`, 81 bots): under 3 shots per 100 turns: 46% against 6.7%. Most bots fire 5 to 7. Includes bots that never fire.
+- **Left out: always full power.** 27% to 45% against 14% to 25%, the weakest clustering; the owner dropped it.
+- **Left out: adapts to its opponent.** Bots with one main bullet power against some opponents and another against others turn out to choose it by distance, nearly all of them, and Hadur and DrussGT, which do adapt, don't show. The bots whose stillness differs most between opponents are the shielders, who have a tag.
+- `FEATURES_VERSION` 2 adds shots per 100 turns, which re-reads the sampled rounds once.
