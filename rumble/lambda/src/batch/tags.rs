@@ -14,7 +14,8 @@
 //! ([`scan_duels`]). Only each pairing's counts are kept (`state/e<E>/tags/1v1-duels.json`), so this too reads a track once: about 1.1 million at
 //! first, over several runs, then the new ones.
 //!
-//! Reads stop at the time budget; the next run reads the rest.
+//! Reads stop at the time budget; the next run reads the rest. Tracks download while the ones
+//! before them are measured ([`read_tracks`]).
 //!
 //! Reads: no table reads; the ranked bots' index files and the tracks, both by parallel GETs.
 
@@ -123,23 +124,11 @@ pub fn run(batch: &Batch, config: &Config) -> Result<TagsReport, String> {
         .filter(|k| !cache.tracks.contains_key(**k))
         .map(|k| k.to_string())
         .collect();
-    for step in missing.chunks(STEP) {
-        if batch.now_ms() - start_ms > batch.budget_ms {
-            report.tracks_pending += step.len();
-            continue;
-        }
-        for (k, fetched) in step
-            .iter()
-            .zip(batch.objects().get_many(Bucket::Jars, step))
-        {
-            let rows = match fetched? {
-                Fetched::Found { bytes, .. } => measure(&bytes),
-                _ => [None, None],
-            };
-            cache.tracks.insert(k.clone(), rows);
-            report.tracks_read += 1;
-        }
-    }
+    report.tracks_read = read_tracks(batch, start_ms, &missing, String::clone, |k, bytes| {
+        let rows = bytes.map_or([None, None], |b| measure(&b));
+        cache.tracks.insert(k.clone(), rows);
+    })?;
+    report.tracks_pending = missing.len() - report.tracks_read;
 
     batch.write_state_json(&key, &cache)?;
     drop(wanted);
@@ -195,6 +184,51 @@ pub fn run(batch: &Batch, config: &Config) -> Result<TagsReport, String> {
     Ok(report)
 }
 
+/// Reads the items' tracks, [`STEP`] at a time until the time budget, and hands each to
+/// `handle` in order (`None`: the track is gone). The next step downloads while one is handled:
+/// downloading mostly waits, handling needs the CPU. Gives the number of items handled.
+fn read_tracks<T>(
+    batch: &Batch,
+    start_ms: u64,
+    items: &[T],
+    key: impl Fn(&T) -> String,
+    mut handle: impl FnMut(&T, Option<Vec<u8>>),
+) -> Result<usize, String> {
+    // S3 calls need the Lambda's runtime, which a new thread isn't in.
+    let runtime = tokio::runtime::Handle::try_current().ok();
+    std::thread::scope(|scope| {
+        let mut steps = items.chunks(STEP);
+        let mut download = || {
+            if batch.now_ms() - start_ms > batch.budget_ms {
+                return None;
+            }
+            let step = steps.next()?;
+            let keys: Vec<String> = step.iter().map(&key).collect();
+            let runtime = runtime.clone();
+            let fetch = scope.spawn(move || {
+                let _guard = runtime.as_ref().map(|r| r.enter());
+                batch.objects().get_many(Bucket::Jars, &keys)
+            });
+            Some((step, fetch))
+        };
+        let mut read = 0;
+        let mut current = download();
+        while let Some((step, fetch)) = current {
+            let fetched = fetch.join().map_err(|_| "a track download panicked")?;
+            current = download();
+            for (item, fetched) in step.iter().zip(fetched) {
+                let bytes = match fetched? {
+                    Fetched::Found { bytes, .. } => Some(bytes),
+                    _ => None,
+                };
+                handle(item, bytes);
+                read += 1;
+            }
+        }
+        Ok(read)
+    })
+}
+
 /// The recordings of a pairing: its bots (first-sorting first), and per round the robot index
 /// of the first-sorting bot. Both bots' indexes list the rounds.
 #[derive(Default)]
@@ -235,35 +269,24 @@ fn scan_duels<'a>(
         );
     }
     missing.sort_unstable();
-    for step in missing.chunks(STEP) {
-        if batch.now_ms() - start_ms > batch.budget_ms {
-            report.duels_pending += step.len();
-            continue;
-        }
-        let keys: Vec<String> = step
-            .iter()
-            .map(|(_, dir, round, _)| format!("{dir}/{round}.track"))
-            .collect();
-        for (&(_, dir, round, first), fetched) in step
-            .iter()
-            .zip(batch.objects().get_many(Bucket::Jars, &keys))
-        {
-            let track = match fetched? {
-                Fetched::Found { bytes, .. } => decode(&bytes).ok(),
-                _ => None,
-            };
+    report.duels_read = read_tracks(
+        batch,
+        start_ms,
+        &missing,
+        |(_, dir, round, _)| format!("{dir}/{round}.track"),
+        |&(_, dir, round, first), bytes| {
             let pairing = cache.pairings.entry(dir.to_string()).or_default();
             pairing.0.push(round.to_string());
-            if let Some(track) = track {
+            if let Some(track) = bytes.and_then(|b| decode(&b).ok()) {
                 for (side, counts) in pairing.1.iter_mut().enumerate() {
                     let mut sum = duel(counts);
                     sum.add(&Duel::of(&track, usize::from(first) ^ side));
                     *counts = sum.to_array().to_vec();
                 }
             }
-            report.duels_read += 1;
-        }
-    }
+        },
+    )?;
+    report.duels_pending = missing.len() - report.duels_read;
     batch.write_state_json(&key, &cache)?;
     Ok(cache
         .pairings

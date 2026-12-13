@@ -7,13 +7,14 @@ use robocode_s_replay::style::Duel;
 use robocode_s_replay::{
     BulletTrack, ENERGY_SCALE, POS_SCALE, RobotFrame, RobotState, Track, encode,
 };
+use rumble_core::results::Presigned;
 use rumble_core::store::MemStore;
 use rumble_core::tags::{DuelCache, FeatureCache, StyleTags};
 use rumble_lambda::batch::tags::TagsReport;
 use rumble_lambda::batch::{Batch, Mode, Services};
 use rumble_lambda::cloudfront::MemCdn;
 use rumble_lambda::fetch::MemFetcher;
-use rumble_lambda::s3::{Bucket, Fetched, MemObjects, Objects};
+use rumble_lambda::s3::{Bucket, Fetched, MemObjects, Objects, PutSpec, S3Result};
 use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -232,7 +233,7 @@ fn tags_need_enough_rounds_and_respect_the_budget() {
     let file: StyleTags = world.json(Bucket::Site, "data/v1/tags/1v1.json");
     assert_eq!(
         file.bots.get("a.Sitter").map(Vec::as_slice),
-        Some(&["stationary".to_string()][..])
+        Some(&["rarely-fires".to_string(), "stationary".to_string()][..])
     );
     assert!(
         !file
@@ -356,4 +357,103 @@ fn shots_hidden_from_a_single_opponent_are_found_in_all_recordings() {
                 .is_some_and(|t| t.contains(&"shot-hider".to_string()))
         );
     }
+}
+
+/// Objects whose track GETs need the Lambda's runtime, as S3's do.
+struct NeedsRuntime(Arc<MemObjects>);
+
+impl Objects for NeedsRuntime {
+    fn get(&self, bucket: Bucket, key: &str, if_none_match: Option<&str>) -> S3Result<Fetched> {
+        self.0.get(bucket, key, if_none_match)
+    }
+    fn get_many(&self, bucket: Bucket, keys: &[String]) -> Vec<S3Result<Fetched>> {
+        self.check();
+        self.0.get_many(bucket, keys)
+    }
+    fn put(
+        &self,
+        bucket: Bucket,
+        key: &str,
+        bytes: &[u8],
+        content_type: &str,
+        cache_control: Option<&str>,
+    ) -> S3Result<()> {
+        self.0.put(bucket, key, bytes, content_type, cache_control)
+    }
+    fn put_jar(&self, key: &str, bytes: &[u8], file_name: &str) -> S3Result<()> {
+        self.0.put_jar(key, bytes, file_name)
+    }
+    fn exists(&self, bucket: Bucket, key: &str) -> S3Result<bool> {
+        self.0.exists(bucket, key)
+    }
+    fn head_checksum(&self, bucket: Bucket, key: &str) -> S3Result<Option<Option<String>>> {
+        self.0.head_checksum(bucket, key)
+    }
+    fn delete(&self, bucket: Bucket, key: &str) -> S3Result<()> {
+        self.0.delete(bucket, key)
+    }
+    fn delete_many(&self, bucket: Bucket, keys: &[String]) -> S3Result<()> {
+        self.0.delete_many(bucket, keys)
+    }
+    fn list(&self, bucket: Bucket, prefix: &str) -> S3Result<Vec<String>> {
+        self.0.list(bucket, prefix)
+    }
+    fn list_etags(&self, bucket: Bucket, prefix: &str) -> S3Result<Vec<(String, String)>> {
+        self.0.list_etags(bucket, prefix)
+    }
+    fn presign_put(
+        &self,
+        bucket: Bucket,
+        key: &str,
+        spec: &PutSpec,
+        expires_in: u64,
+        now: u64,
+    ) -> S3Result<Presigned> {
+        self.0.presign_put(bucket, key, spec, expires_in, now)
+    }
+}
+
+impl NeedsRuntime {
+    fn check(&self) {
+        tokio::runtime::Handle::current();
+    }
+}
+
+/// More tracks than one step downloads, some missing: each is counted once, and the
+/// downloading thread is in the runtime.
+#[test]
+fn many_tracks_are_read_in_overlapping_steps() {
+    let world = world();
+    let rounds = 1200;
+    let track = track();
+    for (bot, sha, opp, opp_sha, me) in [
+        ("a.Sitter", "aaaa", "b.Mover", "bbbb", 0),
+        ("b.Mover", "bbbb", "a.Sitter", "aaaa", 1),
+    ] {
+        let list: Vec<serde_json::Value> = (0..rounds)
+            .map(|i| json!([format!("r-{i}"), i, "1", 100, me]))
+            .collect();
+        let index = json!({"schema": 1, "engine": 1, "bot": bot, "version": "1.0", "sha16": sha,
+            "pairs": [{"opp": opp, "oppVersion": "1.0", "oppSha16": opp_sha, "rounds": list}]});
+        let bytes = serde_json::to_vec(&index).unwrap();
+        let key = format!("data/v1/rec/1v1/{bot}.json");
+        put(&world.objects, Bucket::Site, &key, &bytes);
+    }
+    for i in (0..rounds).filter(|i| i % 100 != 7) {
+        let key = format!("rec/e1/1v1/a.Sitter_aaaa/b.Mover_bbbb/r-{i}.track");
+        put(&world.objects, Bucket::Jars, &key, &track);
+    }
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _guard = runtime.enter();
+    let mut batch = world.batch(u64::MAX);
+    batch.services.objects = Box::new(NeedsRuntime(world.objects.clone()));
+    let report: TagsReport = serde_json::from_value(batch.run(Mode::Tags).unwrap()).unwrap();
+    assert_eq!((report.duels_read, report.duels_pending), (rounds, 0));
+    let cache: DuelCache = world.json(Bucket::State, "state/e1/tags/1v1-duels.json");
+    let duels = &cache.pairings["rec/e1/1v1/a.Sitter_aaaa/b.Mover_bbbb"];
+    assert_eq!(duels.0.len(), rounds);
+    assert_eq!(
+        Duel::from_array(duels.1[0].clone().try_into().unwrap()).rounds,
+        1188
+    );
 }

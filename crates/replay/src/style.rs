@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 
 /// Bump when [`features`] changes: cached feature rows of another version are recomputed.
-pub const FEATURES_VERSION: u32 = 1;
+pub const FEATURES_VERSION: u32 = 2;
 
 macro_rules! features {
     ($($(#[doc = $doc:literal])* $name:ident),* $(,)?) => {
@@ -67,6 +67,8 @@ features! {
     mirror_vel,
     /// Mean power of my shots.
     power,
+    /// My shots per 100 turns.
+    fire_rate,
     /// Share of the opponent's bullets that hit one of mine.
     opp_bb,
     /// Share of my shots fired within 3 turns after one of the opponent's.
@@ -234,6 +236,7 @@ pub fn features(t: &Track, me: usize) -> Option<Features> {
         corner: corner / m,
         mirror_vel,
         power: ratio(power, nm),
+        fire_rate: nm * 100.0 / m,
         opp_bb: ratio(opp_bb, theirs.len() as f64),
         shield_react: ratio(react, nm),
         gun_hot,
@@ -862,6 +865,11 @@ pub struct Tag {
     rule: fn(&Profile) -> bool,
 }
 
+/// Drives into its opponent.
+fn rams(p: &Profile) -> bool {
+    p.mean.rams > 8.0 && p.mean.approach > 1.5
+}
+
 /// Shields in most battles.
 fn shields_most(p: &Profile) -> bool {
     p.shield_rounds >= 0.6 && p.mean.opp_bb > 0.3
@@ -874,7 +882,7 @@ pub const TAGS: &[Tag] = &[
         id: "rammer",
         name: "Rammer",
         description: "Drives into its opponent: frequent collisions while closing in.",
-        rule: |p| p.mean.rams > 8.0 && p.mean.approach > 1.5,
+        rule: rams,
     },
     Tag {
         id: "shielder",
@@ -966,6 +974,18 @@ pub const TAGS: &[Tag] = &[
         name: "Wall-hugger",
         description: "Spends most of the battle along the walls.",
         rule: |p| p.mean.wall > 0.7 && p.mean.corner < 0.5,
+    },
+    Tag {
+        id: "close-fighter",
+        name: "Close fighter",
+        description: "Fights at close range (under 225 pixels on average) without ramming.",
+        rule: |p| p.mean.dist < 225.0 && !rams(p),
+    },
+    Tag {
+        id: "rarely-fires",
+        name: "Rarely fires",
+        description: "Fires fewer than 3 shots per 100 turns; most bots fire 5 to 7.",
+        rule: |p| p.mean.fire_rate < 3.0,
     },
     Tag {
         id: "stationary",
@@ -1288,5 +1308,26 @@ mod tests {
         p.shield_rounds = 0.8;
         p.mean.opp_bb = 0.8;
         assert!(tags(&p).contains(&"shielder") && !tags(&p).contains(&tag));
+    }
+
+    #[test]
+    fn close_fighters_and_bots_that_rarely_fire() {
+        let round = features(&bumper(0, 1.0), 0).unwrap();
+        // 18 shots in 399 turns.
+        assert!((round.fire_rate - 4.51).abs() < 0.01, "{}", round.fire_rate);
+        let tagged = |f: fn(&mut Features)| {
+            let mut round = round;
+            f(&mut round);
+            tags(&Profile::of(&[round; MIN_ROUNDS]).unwrap())
+        };
+        let (close, rare) = ("close-fighter", "rarely-fires");
+        let far = tagged(|_| {});
+        assert!(!far.contains(&close) && !far.contains(&rare));
+        assert!(tagged(|f| f.dist = 200.0).contains(&close));
+        let rammer = tagged(|f| (f.dist, f.rams, f.approach) = (100.0, 20.0, 2.0));
+        assert!(rammer.contains(&"rammer") && !rammer.contains(&close));
+        assert!(tagged(|f| f.fire_rate = 2.0).contains(&rare));
+        // Never firing counts too.
+        assert!(tagged(|f| f.fire_rate = 0.0).contains(&rare));
     }
 }
