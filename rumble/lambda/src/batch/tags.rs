@@ -9,9 +9,9 @@
 //! both robots of each track read are cached (`state/e<E>/tags/1v1.json`) and a run reads
 //! only tracks it hasn't seen: the first run about 25,000, later ones the new recordings'.
 //!
-//! Shots hidden in wall hits are looked for in all recordings ([`scan_shots`]), since a bot may
-//! hide them from a single opponent. Only each pairing's counts are kept
-//! (`state/e<E>/tags/1v1-shots.json`), so this too reads a track once: about 1.1 million at
+//! What a bot may do to a single opponent, or suffer from a few (hiding shots in wall hits,
+//! shielding, bullet powers surfers are blind to), is counted in all recordings
+//! ([`scan_duels`]). Only each pairing's counts are kept (`state/e<E>/tags/1v1-duels.json`), so this too reads a track once: about 1.1 million at
 //! first, over several runs, then the new ones.
 //!
 //! Reads stop at the time budget; the next run reads the rest.
@@ -21,7 +21,7 @@
 use super::{Batch, json_bytes};
 use crate::s3::{Bucket, Fetched};
 use robocode_s_replay::decode;
-use robocode_s_replay::style::{self, FEATURES_VERSION, Features, Profile, SHOTS_VERSION, Shots};
+use robocode_s_replay::style::{self, DUELS_VERSION, Duel, FEATURES_VERSION, Features, Profile};
 use rumble_core::Config;
 use rumble_core::data::Rankings;
 use rumble_core::ids::Division;
@@ -29,8 +29,8 @@ use rumble_core::publish::{DATA_CACHE, DATA_PREFIX, rankings_key};
 use rumble_core::recordings::{OneVsOneFile, index_key};
 use rumble_core::store::rfc3339;
 use rumble_core::tags::{
-    FeatureCache, Pairing, Pick, ShotCache, StyleTag, StyleTags, cache_key, pairings, pick,
-    shots_key, tags_key,
+    DuelCache, FeatureCache, Pairing, Pick, StyleTag, StyleTags, cache_key, duels_key, pairings,
+    pick, tags_key,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,10 +53,10 @@ pub struct TagsReport {
     pub tracks_read: usize,
     /// Left for the next run (time budget).
     pub tracks_pending: usize,
-    /// Tracks whose shots were counted this run, of all recordings.
-    pub shots_read: usize,
+    /// Tracks counted for their pairing this run, of all recordings.
+    pub duels_read: usize,
     /// Left for the next run (time budget).
-    pub shots_pending: usize,
+    pub duels_pending: usize,
     pub millis: u64,
 }
 
@@ -93,9 +93,16 @@ pub fn run(batch: &Batch, config: &Config) -> Result<TagsReport, String> {
             .map_err(|e| format!("{}: {e}", index_key(division, &row.id)))?;
         if file.engine == engine && file.version == row.version {
             picks.insert(row.id.clone(), pick(&file));
-            for Pairing { dir, side, rounds } in pairings(&file) {
+            for Pairing {
+                dir,
+                side,
+                opp,
+                rounds,
+            } in pairings(&file)
+            {
                 let r = recorded.entry(dir).or_default();
-                r.bots[side] = Some(row.id.clone());
+                r.bots[side] = row.id.clone();
+                r.bots[1 - side] = opp;
                 r.rounds.extend(rounds);
             }
         }
@@ -137,7 +144,8 @@ pub fn run(batch: &Batch, config: &Config) -> Result<TagsReport, String> {
     batch.write_state_json(&key, &cache)?;
     drop(wanted);
 
-    let hiders = scan_shots(batch, engine, start_ms, &recorded, &mut report)?;
+    let duels = scan_duels(batch, engine, start_ms, &recorded, &mut report)?;
+    let traits = style::traits(&duels);
 
     // Each bot's profile and tags.
     let mut bots = BTreeMap::new();
@@ -150,7 +158,7 @@ pub fn run(batch: &Batch, config: &Config) -> Result<TagsReport, String> {
         let Some(mut profile) = Profile::of(&rounds) else {
             continue;
         };
-        profile.hides_shots = hiders.contains(bot.as_str());
+        profile.traits = traits.get(bot.as_str()).copied().unwrap_or_default();
         report.profiled += 1;
         let tags = style::tags(&profile);
         if !tags.is_empty() {
@@ -187,30 +195,33 @@ pub fn run(batch: &Batch, config: &Config) -> Result<TagsReport, String> {
     Ok(report)
 }
 
-/// The recordings of a pairing: the ranked bots in it (first-sorting bot first), and per round
-/// the robot index of the first-sorting bot. Both bots' indexes list the rounds.
+/// The recordings of a pairing: its bots (first-sorting first), and per round the robot index
+/// of the first-sorting bot. Both bots' indexes list the rounds.
 #[derive(Default)]
 struct Recorded {
-    bots: [Option<String>; 2],
+    bots: [String; 2],
     rounds: BTreeMap<String, u8>,
 }
 
-/// Counts the shots in the recordings not counted yet, until the time budget, and gives the
-/// bots that hide theirs from at least one opponent ([`Shots::hides`]). Every pairing's first
-/// round is read before any's second, so a run that is cut short has seen most opponents.
-fn scan_shots<'a>(
+/// A pairing's bots and the counts of each.
+type Counted<'a> = ([&'a str; 2], [Duel; 2]);
+
+/// Counts the recordings not counted yet ([`Duel`]), until the time budget, and gives the
+/// counts of every pairing. Every pairing's first round is read before any's second, so a run
+/// that is cut short has seen most opponents.
+fn scan_duels<'a>(
     batch: &Batch,
     engine: u32,
     start_ms: u64,
     recorded: &'a BTreeMap<String, Recorded>,
     report: &mut TagsReport,
-) -> Result<BTreeSet<&'a str>, String> {
-    let key = shots_key(engine, Division::OneVsOne);
-    let mut cache: ShotCache = batch
+) -> Result<Vec<Counted<'a>>, String> {
+    let key = duels_key(engine, Division::OneVsOne);
+    let mut cache: DuelCache = batch
         .read_json(Bucket::State, &key)?
-        .filter(|c: &ShotCache| c.shots_version == SHOTS_VERSION)
+        .filter(|c: &DuelCache| c.duels_version == DUELS_VERSION)
         .unwrap_or_default();
-    cache.shots_version = SHOTS_VERSION;
+    cache.duels_version = DUELS_VERSION;
     cache.pairings.retain(|dir, _| recorded.contains_key(dir));
 
     // (rounds of the pairing before it, pairing, round, robot index of the first-sorting bot)
@@ -226,7 +237,7 @@ fn scan_shots<'a>(
     missing.sort_unstable();
     for step in missing.chunks(STEP) {
         if batch.now_ms() - start_ms > batch.budget_ms {
-            report.shots_pending += step.len();
+            report.duels_pending += step.len();
             continue;
         }
         let keys: Vec<String> = step
@@ -244,32 +255,32 @@ fn scan_shots<'a>(
             let pairing = cache.pairings.entry(dir.to_string()).or_default();
             pairing.0.push(round.to_string());
             if let Some(track) = track {
-                for (side, sums) in pairing.1.iter_mut().enumerate() {
-                    let s = Shots::of(&track, usize::from(first) ^ side);
-                    for (sum, n) in sums.iter_mut().zip([s.fired, s.hidden, s.around]) {
-                        *sum += n;
-                    }
+                for (side, counts) in pairing.1.iter_mut().enumerate() {
+                    let mut sum = duel(counts);
+                    sum.add(&Duel::of(&track, usize::from(first) ^ side));
+                    *counts = sum.to_array().to_vec();
                 }
             }
-            report.shots_read += 1;
+            report.duels_read += 1;
         }
     }
     batch.write_state_json(&key, &cache)?;
+    Ok(cache
+        .pairings
+        .iter()
+        .map(|(dir, pairing)| {
+            let [a, b] = &recorded[dir].bots;
+            (
+                [a.as_str(), b.as_str()],
+                [duel(&pairing.1[0]), duel(&pairing.1[1])],
+            )
+        })
+        .collect())
+}
 
-    let mut hiders = BTreeSet::new();
-    for (dir, shots) in &cache.pairings {
-        for (bot, &[fired, hidden, around]) in recorded[dir].bots.iter().zip(&shots.1) {
-            let shots = Shots {
-                fired,
-                hidden,
-                around,
-            };
-            if let Some(bot) = bot.as_deref().filter(|_| shots.hides()) {
-                hiders.insert(bot);
-            }
-        }
-    }
-    Ok(hiders)
+/// The cached counts of one side.
+fn duel(counts: &[u32]) -> Duel {
+    counts.try_into().map(Duel::from_array).unwrap_or_default()
 }
 
 /// Both robots' features of a track, rounded to 4 decimals (the cache stays small);
