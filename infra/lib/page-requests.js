@@ -1,5 +1,6 @@
 // CloudFront Function (viewer request, cloudfront-js-2.0) for the static site (web/README.md).
-// - The data pages (/rankings, /bot, /pairing, /compare) render in the browser from 200.html.
+// - The data pages (the routes with `prerender = false`: /rankings, /bot, /map...) render in the
+//   browser from 200.html. /replay/<rumble>/... is one, /replay/file is prerendered.
 //   Bot ids contain dots (/bot/sample.Walls), so they are matched by prefix, not by extension.
 // - Other extensionless paths are prerendered pages: /docs/about → /docs/about.html.
 // - A trailing slash redirects to the path without it (trailingSlash = 'never').
@@ -25,7 +26,7 @@ function handler(event) {
 			headers: { location: { value: query ? location + '?' + query : location } }
 		};
 	}
-	if (/^\/(rankings|bot|pairing|compare)(\/|$)/.test(uri)) {
+	if (/^\/(rankings|bot|pairing|compare|map|contributors)(\/|$)/.test(uri) || (/^\/replay\//.test(uri) && uri !== '/replay/file')) {
 		request.uri = '/200.html';
 		return request;
 	}

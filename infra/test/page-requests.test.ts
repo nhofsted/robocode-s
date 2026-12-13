@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 type Request = { uri: string; querystring: Record<string, { value: string }> };
@@ -27,6 +27,19 @@ test('data pages render from 200.html, also with dots in bot ids', () => {
 	assert.equal(uriOf('/bot/sample.Walls'), '/200.html');
 	assert.equal(uriOf('/pairing/1v1/a.B/c.D'), '/200.html');
 	assert.equal(uriOf('/compare/1v1/a.B/c.D'), '/200.html');
+	assert.equal(uriOf('/map/1v1'), '/200.html');
+	assert.equal(uriOf('/contributors'), '/200.html');
+	assert.equal(uriOf('/replay/1v1/a.B/c.D/a-0'), '/200.html');
+	assert.equal(uriOf('/replay/file'), '/replay/file.html');
+});
+
+test('every route that is not prerendered renders from 200.html', () => {
+	const routes = new URL('../../web/src/routes/', import.meta.url).pathname;
+	const dynamic = globSync('**/+{layout,page}.ts', { cwd: routes })
+		.filter((f) => /export const prerender = false/.test(readFileSync(routes + f, 'utf8')))
+		.map((f) => '/' + f.replace(/\/\+(layout|page)\.ts$/, '').replace(/\[\w+\]/g, 'x'));
+	assert.ok(dynamic.includes('/map') && dynamic.includes('/replay/x'), dynamic.join());
+	for (const path of dynamic) assert.equal(uriOf(`${path}/a.B`), '/200.html', path);
 });
 
 test('files pass through', () => {
