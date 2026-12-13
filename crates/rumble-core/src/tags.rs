@@ -3,8 +3,8 @@
 //! Behaviour tags (ADR 0030): `data/v1/tags/<division>.json`, what each bot does in its
 //! recorded rounds (`robocode_s_replay::style`), for the style map's "Colour by behaviour".
 //! This module holds the file, its keys, the cache of per-round features, which rounds a
-//! bot's averages come from ([`pick`]) and the shots counted in all its rounds
-//! ([`ShotCache`]); the batch `tags` mode reads the tracks.
+//! bot's averages come from ([`pick`]) and what is counted in all its rounds
+//! ([`DuelCache`]); the batch `tags` mode reads the tracks.
 
 use crate::ids::Division;
 use crate::publish::DATA_PREFIX;
@@ -57,25 +57,26 @@ pub struct FeatureCache {
     pub tracks: BTreeMap<String, [Option<Vec<f64>>; 2]>,
 }
 
-/// The shots counted in all recordings (`robocode_s_replay::style::Shots`) in the state
+/// What was counted in all recordings (`robocode_s_replay::style::Duel`) in the state
 /// bucket.
-pub fn shots_key(engine: u32, division: Division) -> String {
-    format!("state/e{engine}/tags/{}-shots.json", division.as_str())
+pub fn duels_key(engine: u32, division: Division) -> String {
+    format!("state/e{engine}/tags/{}-duels.json", division.as_str())
 }
 
-/// The shots of every recorded pairing, by its key prefix ([`pairings`]).
+/// The counts of every recorded pairing, by its key prefix ([`pairings`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ShotCache {
-    /// `robocode_s_replay::style::SHOTS_VERSION` of the counts: another version is dropped.
-    pub shots_version: u32,
-    pub pairings: BTreeMap<String, PairingShots>,
+pub struct DuelCache {
+    /// `robocode_s_replay::style::DUELS_VERSION` of the counts: another version is dropped.
+    pub duels_version: u32,
+    pub pairings: BTreeMap<String, PairingDuels>,
 }
 
-/// The rounds counted (track file names without `.track`), and `[fired, hidden, around]` over
-/// them of the pairing's first-sorting bot and of the other.
+/// The rounds counted (track file names without `.track`), and over them the counts
+/// (`Duel::to_array`) of the pairing's first-sorting bot and of the other; empty while no
+/// round could be decoded.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct PairingShots(pub Vec<String>, pub [[u32; 3]; 2]);
+pub struct PairingDuels(pub Vec<String>, pub [Vec<u32>; 2]);
 
 /// A bot's recorded rounds against one opponent.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,6 +85,8 @@ pub struct Pairing {
     pub dir: String,
     /// 0 if the bot is the first-sorting of the two, else 1.
     pub side: usize,
+    /// The other bot's id.
+    pub opp: String,
     /// Each round's track file name (without `.track`) and the robot index in it of the
     /// first-sorting bot.
     pub rounds: Vec<(String, u8)>,
@@ -99,6 +102,7 @@ pub fn pairings(file: &OneVsOneFile) -> Vec<Pairing> {
             Pairing {
                 dir: pairing_dir(file, p),
                 side,
+                opp: p.opp.clone(),
                 rounds: p
                     .rounds
                     .iter()
@@ -210,6 +214,7 @@ mod tests {
             vec![Pairing {
                 dir: "rec/e1/1v1/a.First_00ff/m.Me_abcd".into(),
                 side: 1,
+                opp: "a.First".into(),
                 rounds: vec![("a-0".into(), 1)]
             }]
         );

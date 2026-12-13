@@ -15,6 +15,7 @@ use crate::{
     ANGLE_STEPS, BULLET_ANGLE_STEPS, BulletEnd, BulletTrack, ENERGY_SCALE, POS_SCALE, RobotState,
     Track,
 };
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 
 /// Bump when [`features`] changes: cached feature rows of another version are recomputed.
@@ -487,30 +488,105 @@ fn waves(
     ]
 }
 
-/// Bump when [`Shots::of`] changes: cached counts of another version are recomputed.
-pub const SHOTS_VERSION: u32 = 1;
-
-/// A robot's shots in its rounds against one opponent, and those hidden in wall hits. Robots
-/// see a shot only as an energy drop, and most take the largest wall damage the last speed
-/// allows off it first: a shot fired on the turn of the hit that leaves less than 0.1, the
-/// lowest bullet power, goes unseen. Some bots do it only against opponents they know to fall
-/// for it, so it is judged per opponent and not averaged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Shots {
-    pub fired: u32,
-    pub hidden: u32,
-    /// Wall hits in the two turns before and the two after each shot, summed: four times what
-    /// `hidden` would be about by chance.
-    pub around: u32,
+/// Whether the tutorial surfer fails to log a hit by a bullet of `power` fired at `energy`.
+///
+/// RoboWiki's wave surfing tutorial (BasicGFSurfer), copied into many bots, only learns from a
+/// hit if the bullet's speed and that of the wave, taken from the energy drop, are the same
+/// once rounded to tenths. For powers ending in 5 hundredths the speed lies halfway between
+/// two tenths, and the rounding error of the subtraction decides. The error depends on the
+/// power-of-two range the energy is in, so each such power works in some ranges only: 1.95 from
+/// 32 to 128, 2.65 above 64, and x.25 and x.75 never.
+pub fn blind_power(power: f64, energy: f64) -> bool {
+    let tenths = |p: f64| ((20.0 - 3.0 * p) * 10.0).round();
+    tenths(power) != tenths(energy - (energy - power))
 }
 
-impl Shots {
-    /// The shots of robot `me` (0 or 1) in a 1v1 track (none in other tracks).
-    pub fn of(t: &Track, me: usize) -> Shots {
-        let mut shots = Shots::default();
-        if me > 1 || t.frames.first().is_none_or(|f| f.len() != 2) {
-            return shots;
+/// [`blind_power`] for a recorded shot (units of `1 / ENERGY_SCALE`). kc.mega.BeepBoop and
+/// jk.mega.DrussGT fire the doubles just below 2.45 and 2.95, which work from 32 to 128 where
+/// 2.45 and 2.95 themselves don't; a recording can't tell them apart, so both count.
+pub fn blind_shot(power: i64, energy: i64) -> bool {
+    let scale = ENERGY_SCALE as f64;
+    let (p, e) = (power as f64 / scale, energy as f64 / scale);
+    let below = |p: f64| f64::from_bits(p.to_bits() - 1);
+    blind_power(p, e) || (matches!(power, 245 | 295) && blind_power(below(p), e))
+}
+
+/// Whether a recorded power is one that can be blind: it ends in 5 hundredths, but not in
+/// .25 or .75.
+pub fn can_be_blind(power: i64) -> bool {
+    power % 10 == 5 && power % 50 != 25
+}
+
+macro_rules! duel {
+    ($($(#[doc = $doc:literal])* $name:ident),* $(,)?) => {
+        /// What a robot did in its rounds against one opponent, counted in all recordings:
+        /// some behaviour is kept for a few opponents, or shows only against a few, so averages
+        /// bury it and a sample of opponents misses it.
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct Duel {
+            $($(#[doc = $doc])* pub $name: u32,)*
         }
+
+        impl Duel {
+            /// The number of counts.
+            pub const LEN: usize = [$(stringify!($name)),*].len();
+
+            /// The counts in declaration order.
+            pub fn to_array(&self) -> [u32; Duel::LEN] {
+                [$(self.$name),*]
+            }
+
+            pub fn from_array([$($name),*]: [u32; Duel::LEN]) -> Duel {
+                Duel { $($name),* }
+            }
+
+            pub fn add(&mut self, other: &Duel) {
+                $(self.$name += other.$name;)*
+            }
+        }
+    };
+}
+
+duel! {
+    /// Rounds counted.
+    rounds,
+    /// Shots fired.
+    fired,
+    /// Of those, shots that hit the opponent.
+    hits,
+    /// Shots hidden in wall hits. Robots see a shot only as an energy drop, and most take the
+    /// largest wall damage the last speed allows off it first: a shot fired on the turn of the
+    /// hit that leaves less than 0.1, the lowest bullet power, goes unseen.
+    hidden,
+    /// Hidden shots that hit.
+    hidden_hits,
+    /// Wall hits in the two turns before and the two after each shot, summed: four times what
+    /// `hidden` would be about by chance.
+    around,
+    /// Hits by bullets of a power that can be blind ([`can_be_blind`]).
+    five_hits,
+    /// Hits that the tutorial surfer fails to log ([`blind_shot`]).
+    blind_hits,
+    /// Rounds in which it shielded: it hardly moved, shot down more than 40% of the opponent's
+    /// bullets, and answered its shots clearly more than the opponent answered its own.
+    shielded,
+    /// Rounds with at least 80 turns of moving across the line to the opponent.
+    orbits,
+    /// Of those, rounds with at least 95% of such turns the same way round.
+    one_way,
+}
+
+/// Bump when [`Duel::of`] changes: cached counts of another version are recomputed.
+pub const DUELS_VERSION: u32 = 2;
+
+impl Duel {
+    /// One round of robot `me` (0 or 1), from its 1v1 track (no counts for other tracks).
+    pub fn of(t: &Track, me: usize) -> Duel {
+        let mut duel = Duel::default();
+        if me > 1 || t.frames.first().is_none_or(|f| f.len() != 2) {
+            return duel;
+        }
+        duel.rounds = 1;
         let n = both_alive(t);
         let hit = |f: usize| f < n && t.frames[f][me].state == RobotState::HitWall;
         for b in &t.bullets {
@@ -518,8 +594,16 @@ impl Shots {
             if b.owner as usize != me || f < 3 || f >= n {
                 continue;
             }
-            shots.fired += 1;
-            shots.around += [f - 2, f - 1, f + 1, f + 2]
+            duel.fired += 1;
+            let hits = b.end.is_some_and(|e| e.1 == BulletEnd::Robot(1 - me as u8)) as u32;
+            duel.hits += hits;
+            if can_be_blind(b.power) {
+                duel.five_hits += hits;
+            }
+            if blind_shot(b.power, t.frames[f - 1][me].energy) {
+                duel.blind_hits += hits;
+            }
+            duel.around += [f - 2, f - 1, f + 1, f + 2]
                 .iter()
                 .filter(|&&k| hit(k))
                 .count() as u32;
@@ -532,10 +616,29 @@ impl Shots {
             // A wall hit costs speed / 2 - 1; the robot may have sped up by 1 since.
             let damage = ((speed + 1.0).min(8.0) / 2.0 - 1.0).max(0.0);
             if speed > 1.0 && (b.power as f64 / ENERGY_SCALE as f64) - damage < 0.1 {
-                shots.hidden += 1;
+                duel.hidden += 1;
+                duel.hidden_hits += hits;
             }
         }
-        shots
+        duel.shielded = shielded(t, me, n) as u32;
+        let (mut left, mut right) = (0u32, 0u32);
+        for f in 1..n {
+            let (x0, y0) = pos(t, f - 1, me);
+            let (x, y) = pos(t, f, me);
+            let (ox, oy) = pos(t, f - 1, 1 - me);
+            let (dx, dy) = (ox - x0, oy - y0);
+            let across = ((x - x0) * dy - (y - y0) * dx) / dx.hypot(dy).max(1e-9);
+            if across > 1.0 {
+                right += 1;
+            } else if across < -1.0 {
+                left += 1;
+            }
+        }
+        if left + right >= 80 {
+            duel.orbits = 1;
+            duel.one_way = (left.max(right) * 100 >= (left + right) * 95) as u32;
+        }
+        duel
     }
 
     /// Whether it hid its shots from this opponent: at least 10 and a tenth of them, and far
@@ -544,6 +647,140 @@ impl Shots {
     pub fn hides(&self) -> bool {
         self.hidden >= 10 && self.hidden * 10 >= self.fired && self.hidden * 4 > self.around * 3
     }
+
+    /// Whether this opponent fell for the hidden shots: they hit at least twice as often as
+    /// the others.
+    fn fools(&self) -> bool {
+        self.hides()
+            && self.hidden >= 20
+            && self.hidden_hits >= 10
+            && self.hidden_hits * (self.fired - self.hidden)
+                >= 2 * (self.hits - self.hidden_hits) * self.hidden
+    }
+
+    /// Whether it shielded against this opponent: in two rounds and half of them.
+    pub fn shields(&self) -> bool {
+        self.shielded >= 2 && self.shielded * 2 >= self.rounds
+    }
+}
+
+/// Whether `me` bullet-shielded in a round of `n` turns. Standing opposite a shielder, a robot
+/// that doesn't move either sees the same bullets collide: the one that answers shots shields.
+fn shielded(t: &Track, me: usize, n: usize) -> bool {
+    if n < 20 {
+        return false;
+    }
+    let fired = |r: usize| {
+        t.bullets
+            .iter()
+            .filter(move |b| b.owner as usize == r && (b.born as usize) < n)
+    };
+    let op = 1 - me;
+    let (stopped, theirs) = fired(op).fold((0, 0), |(s, n), b| {
+        let stopped = b.end.is_some_and(|e| e.1 == BulletEnd::Bullet);
+        (s + stopped as usize, n + 1)
+    });
+    if stopped * 10 <= theirs * 4 {
+        return false;
+    }
+    let still = (1..n)
+        .filter(|&f| {
+            let ((x0, y0), (x, y)) = (pos(t, f - 1, me), pos(t, f, me));
+            (x - x0).hypot(y - y0) < 0.5
+        })
+        .count();
+    // Share of shots within 3 turns after one of the other's.
+    let answers = |r: usize| {
+        let (answers, shots) = fired(r).fold((0.0, 0.0f64), |(a, n), b| {
+            let answer = fired(1 - r).any(|o| o.born <= b.born && b.born <= o.born + 3);
+            (a + answer as u8 as f64, n + 1.0)
+        });
+        answers / shots.max(1.0)
+    };
+    still as f64 > 0.85 * (n - 1) as f64 && answers(me) > answers(op) + 0.2
+}
+
+/// What a bot's recorded pairings show, for the tags that are judged per opponent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traits {
+    /// Hides its shots from at least one opponent ([`Duel::hides`]).
+    pub hides_shots: bool,
+    /// Bullet-shields against at least one opponent ([`Duel::shields`]).
+    pub shields: bool,
+    /// At least half of its hits (of 100 or more) are of powers that can be blind. Hits, not
+    /// shots: the surfer only learns from hits, and bots fire many 0.1 bullets that miss.
+    pub blind_powers: bool,
+    /// Orbits one way in a quarter of its rounds against opponents whose hits are blind, at
+    /// least ten times as often as against others: hits by such bullets teach it nothing.
+    pub tutorial_surfer: bool,
+    /// At least two bots shield against it, and half of the shielders it met.
+    pub shieldable: bool,
+    /// Hidden shots hit it at least twice as often as others from the same bot.
+    pub misses_hidden_shots: bool,
+}
+
+/// The traits of each bot, from the pairings of any two bots `[a, b]` with the counts of `a`
+/// and of `b`.
+pub fn traits<'a>(pairings: &[([&'a str; 2], [Duel; 2])]) -> BTreeMap<&'a str, Traits> {
+    #[derive(Default)]
+    struct Sums {
+        hits: u32,
+        five_hits: u32,
+        /// `[one_way, orbits]` against opponents whose hits are blind, and against others.
+        blind: [u32; 2],
+        seen: [u32; 2],
+        shielders_met: u32,
+        shielded_by: u32,
+    }
+    // Each side of each pairing: the bot, its opponent, its counts and the opponent's.
+    let sides = || {
+        pairings
+            .iter()
+            .flat_map(|&([a, b], [x, y])| [(a, b, x, y), (b, a, y, x)])
+    };
+    let shielders: BTreeSet<&str> = sides()
+        .filter(|(_, _, mine, _)| mine.shields())
+        .map(|(bot, ..)| bot)
+        .collect();
+    let mut all: BTreeMap<&str, (Traits, Sums)> = BTreeMap::new();
+    for (bot, opp, mine, theirs) in sides() {
+        let (traits, sums) = all.entry(bot).or_default();
+        traits.hides_shots |= mine.hides();
+        traits.misses_hidden_shots |= theirs.fools();
+        sums.hits += mine.hits;
+        sums.five_hits += mine.five_hits;
+        if theirs.hits >= 10 {
+            let orbits = [mine.one_way, mine.orbits];
+            let sum = if theirs.blind_hits * 100 >= theirs.hits * 95 {
+                Some(&mut sums.blind)
+            } else if theirs.blind_hits * 2 < theirs.hits {
+                Some(&mut sums.seen)
+            } else {
+                None
+            };
+            for (sum, n) in sum.into_iter().flatten().zip(orbits) {
+                *sum += n;
+            }
+        }
+        if shielders.contains(opp) {
+            sums.shielders_met += 1;
+            sums.shielded_by += theirs.shields() as u32;
+        }
+    }
+    all.into_iter()
+        .map(|(bot, (mut traits, s))| {
+            traits.shields = shielders.contains(bot);
+            traits.blind_powers = s.hits >= 100 && s.five_hits * 2 >= s.hits;
+            let ([one_way, orbits], [seen_one_way, seen_orbits]) = (s.blind, s.seen);
+            traits.tutorial_surfer = orbits >= 10
+                && seen_orbits >= 10
+                && one_way * 4 >= orbits
+                && u64::from(one_way) * u64::from(seen_orbits)
+                    >= 10 * u64::from(seen_one_way) * u64::from(orbits);
+            traits.shieldable = s.shielded_by >= 2 && s.shielded_by * 2 >= s.shielders_met;
+            (bot, traits)
+        })
+        .collect()
 }
 
 /// Rounds a bot needs for tags.
@@ -563,9 +800,9 @@ pub struct Profile {
     /// How much more often than the control it is in its bullets' shadows, from rounds
     /// without shielding (`-1` with fewer than 10).
     pub shadow_lift: f64,
-    /// Whether it hides its shots from at least one opponent ([`Shots::hides`]): from all its
-    /// recordings, so the caller sets it (`false` from [`Profile::of`]).
-    pub hides_shots: bool,
+    /// From all its recordings ([`traits`]), so the caller sets it (default from
+    /// [`Profile::of`]).
+    pub traits: Traits,
 }
 
 impl Profile {
@@ -612,7 +849,7 @@ impl Profile {
             } else {
                 -1.0
             },
-            hides_shots: false,
+            traits: Traits::default(),
         })
     }
 }
@@ -625,7 +862,13 @@ pub struct Tag {
     rule: fn(&Profile) -> bool,
 }
 
-/// The tags, most telling first (the site's legend order).
+/// Shields in most battles.
+fn shields_most(p: &Profile) -> bool {
+    p.shield_rounds >= 0.6 && p.mean.opp_bb > 0.3
+}
+
+/// The tags, most telling first (the site's legend order); those about what works against a
+/// bot come last, so the map colours a bot by what it does itself if it can.
 pub const TAGS: &[Tag] = &[
     Tag {
         id: "rammer",
@@ -637,19 +880,27 @@ pub const TAGS: &[Tag] = &[
         id: "shielder",
         name: "Bullet shielder",
         description: "Stands still and shoots the opponent's bullets out of the air in most battles.",
-        rule: |p| p.shield_rounds >= 0.6 && p.mean.opp_bb > 0.3,
+        rule: shields_most,
     },
     Tag {
         id: "situational-shielder",
         name: "Shields when it can",
-        description: "Shoots the opponent's bullets out of the air against some opponents (simple guns), moves against others.",
-        rule: |p| (0.2..0.6).contains(&p.shield_rounds) && p.mean.opp_bb > 0.3,
+        description: "Shoots the opponent's bullets out of the air against at least one opponent (mostly simple guns), moves against others.",
+        rule: |p| {
+            !shields_most(p) && (p.traits.shields || p.shield_rounds >= 0.2 && p.mean.opp_bb > 0.3)
+        },
     },
     Tag {
         id: "shot-hider",
         name: "Hides its shots",
         description: "Fires at the moment it bumps into a wall, so the opponent takes the energy drop for wall damage (against at least one opponent).",
-        rule: |p| p.hides_shots,
+        rule: |p| p.traits.hides_shots,
+    },
+    Tag {
+        id: "blind-powers",
+        name: "Surfer-blind powers",
+        description: "Most of its hits are of powers like 1.95, ending in 5 hundredths: surfers copied from the RoboWiki tutorial often fail to register those, through a rounding error.",
+        rule: |p| p.traits.blind_powers,
     },
     Tag {
         id: "surfer",
@@ -722,6 +973,24 @@ pub const TAGS: &[Tag] = &[
         description: "Hardly moves.",
         rule: |p| p.mean.still > 0.7,
     },
+    Tag {
+        id: "tutorial-surfer",
+        name: "Blind surfer",
+        description: "Keeps circling one way when hit by surfer-blind powers, as surfers copied from the RoboWiki tutorial do: it doesn't register those hits.",
+        rule: |p| p.traits.tutorial_surfer,
+    },
+    Tag {
+        id: "shieldable",
+        name: "Can be shielded",
+        description: "Its bullets are easy to predict: at least two bullet shielders, and half of those it met, shoot them out of the air.",
+        rule: |p| p.traits.shieldable,
+    },
+    Tag {
+        id: "misses-hidden-shots",
+        name: "Misses hidden shots",
+        description: "Shots fired at the moment of a wall hit go unseen: they hit it at least twice as often as the same bot's other shots.",
+        rule: |p| p.traits.misses_hidden_shots,
+    },
 ];
 
 /// The ids of the tags a profile earns, in [`TAGS`] order.
@@ -793,7 +1062,7 @@ mod tests {
 
     #[test]
     fn a_shot_on_the_turn_of_a_wall_hit_is_hidden_if_the_damage_could_explain_it() {
-        let shots = |offset, power| Shots::of(&bumper(offset, power), 0);
+        let shots = |offset, power| Duel::of(&bumper(offset, power), 0);
         // The speed before is 4: at most 1.5 of damage, so 1.59 leaves 0.09.
         let hider = shots(0, 1.59);
         assert_eq!((hider.fired, hider.hidden, hider.around), (18, 18, 0));
@@ -804,19 +1073,220 @@ mod tests {
             let s = shots(offset, 1.59);
             assert_eq!((s.fired, s.hidden, s.around), (18, 0, 18), "{offset}");
         }
-        assert_eq!(Shots::of(&bumper(0, 1.59), 1), Shots::default());
+        assert_eq!(Duel::of(&bumper(0, 1.59), 1).fired, 0);
     }
 
     #[test]
     fn hiding_takes_enough_shots_that_are_no_chance_hits() {
-        let shots = |fired, hidden, around| Shots {
+        let shots = |fired, hidden, around| Duel {
             fired,
             hidden,
             around,
+            ..Default::default()
         };
         assert!(shots(100, 10, 0).hides());
         assert!(!shots(23, 9, 1).hides(), "too few");
         assert!(!shots(101, 10, 0).hides(), "too rare");
         assert!(!shots(20, 18, 72).hides(), "scrapes along a wall");
+    }
+
+    /// Simulated from 100 energy: the powers whose hits the tutorial surfer misses.
+    #[test]
+    fn blind_powers_depend_on_the_energy() {
+        let blind = |energy: f64| -> Vec<i64> {
+            (10..=300)
+                .filter(|&p| blind_power(p as f64 / 100.0, energy))
+                .collect()
+        };
+        assert_eq!(
+            blind(100.0),
+            [15, 45, 65, 95, 115, 145, 165, 195, 215, 265],
+            "from 64 to 128"
+        );
+        assert_eq!(
+            blind(50.0),
+            [35, 45, 85, 95, 135, 145, 185, 195, 235, 285],
+            "from 32 to 64"
+        );
+        for e in [140.0, 100.0, 50.0, 20.0, 10.0] {
+            assert!(blind(e).iter().all(|&p| can_be_blind(p)), "{e}");
+        }
+    }
+
+    #[test]
+    fn the_double_below_2_45_is_blind_where_2_45_is_not() {
+        assert!(!blind_power(2.45, 100.0));
+        assert!(blind_power(2.45, 140.0));
+        // What kc.mega.BeepBoop fires, and jk.mega.DrussGT.
+        assert!(blind_power(2.4499999999999997, 99.69999999999999));
+        assert!(blind_power(2.9499999999999997, 100.0));
+        assert!(!blind_power(2.9499999999999997, 140.0));
+        // Any difference that isn't a rounding error can't be missed.
+        assert!(!blind_power(2.449999, 100.0));
+        assert!(!blind_power(1.949999, 100.0));
+        // A recording can't tell them apart.
+        assert!(blind_shot(245, 10_000) && blind_shot(295, 10_000));
+        assert!(blind_shot(195, 10_000) && !blind_shot(195, 14_000));
+        assert!(!blind_shot(200, 10_000) && !blind_shot(275, 10_000));
+    }
+
+    #[test]
+    fn duel_counts_hits_by_power() {
+        let mut track = bumper(1, 1.95);
+        for (i, b) in track.bullets.iter_mut().enumerate() {
+            b.power = [195, 150, 225][i % 3];
+            if i < 9 {
+                b.end = Some((b.born + 5, BulletEnd::Robot(1), 0, 0));
+            }
+        }
+        for f in &mut track.frames {
+            f[0].energy = 100 * ENERGY_SCALE;
+        }
+        let d = Duel::of(&track, 0);
+        assert_eq!((d.fired, d.hits, d.five_hits, d.blind_hits), (18, 9, 3, 3));
+        assert_eq!(Duel::from_array(d.to_array()), d);
+    }
+
+    /// Robot 0 stands still and shoots down each of robot 1's bullets 2 turns after it was
+    /// fired; robot 1 moves if `moves`.
+    fn shielding(moves: bool) -> Track {
+        let mut track = bumper(0, 0.1);
+        for (t, f) in track.frames.iter_mut().enumerate() {
+            f[0] = RobotFrame {
+                x: 100 * POS_SCALE,
+                y: 300 * POS_SCALE,
+                ..Default::default()
+            };
+            if moves {
+                f[1].y = (100 + (t as i64 % 80) * 5) * POS_SCALE;
+            }
+        }
+        let theirs: Vec<BulletTrack> = track
+            .bullets
+            .iter()
+            .map(|b| BulletTrack {
+                owner: 1,
+                born: b.born - 2,
+                end: Some((b.born + 8, BulletEnd::Bullet, 0, 0)),
+                ..b.clone()
+            })
+            .collect();
+        for b in &mut track.bullets {
+            b.end = Some((b.born + 8, BulletEnd::Bullet, 0, 0));
+        }
+        track.bullets.extend(theirs);
+        track
+    }
+
+    #[test]
+    fn the_still_robot_that_answers_shots_shields() {
+        for moves in [true, false] {
+            let t = shielding(moves);
+            assert_eq!(Duel::of(&t, 0).shielded, 1);
+            assert_eq!(Duel::of(&t, 1).shielded, 0, "moves: {moves}");
+        }
+    }
+
+    #[test]
+    fn one_way_orbits_are_counted() {
+        // Robot 1 circles robot 0, turning back every `back` turns.
+        let orbit = |back: usize| {
+            let mut t = bumper(0, 0.1);
+            let mut a = 0.0f64;
+            for (i, f) in t.frames.iter_mut().enumerate() {
+                a += if (i / back).is_multiple_of(2) {
+                    0.03
+                } else {
+                    -0.03
+                };
+                f[0] = RobotFrame {
+                    x: 400 * POS_SCALE,
+                    y: 300 * POS_SCALE,
+                    ..Default::default()
+                };
+                f[1].x = ((400.0 + 200.0 * a.sin()) * POS_SCALE as f64) as i64;
+                f[1].y = ((300.0 + 200.0 * a.cos()) * POS_SCALE as f64) as i64;
+            }
+            let d = Duel::of(&t, 1);
+            (d.orbits, d.one_way)
+        };
+        assert_eq!(orbit(1000), (1, 1));
+        assert_eq!(orbit(40), (1, 0));
+    }
+
+    #[test]
+    fn traits_of_both_sides() {
+        let shields = Duel {
+            rounds: 4,
+            shielded: 2,
+            ..Default::default()
+        };
+        let plain = Duel {
+            rounds: 4,
+            fired: 100,
+            hits: 20,
+            orbits: 20,
+            ..Default::default()
+        };
+        let blind = Duel {
+            five_hits: 20,
+            blind_hits: 20,
+            ..plain
+        };
+        let circles = Duel {
+            one_way: 10,
+            ..plain
+        };
+        let hider = Duel {
+            fired: 100,
+            hits: 30,
+            hidden: 50,
+            hidden_hits: 25,
+            ..plain
+        };
+        let mut pairings = vec![
+            // Two shielders are needed: once isn't enough for the victim.
+            (["shield1", "victim"], [shields, plain]),
+            (["shield2", "victim"], [shields, plain]),
+            (["once", "shield1"], [plain, shields]),
+            (["blind", "surfer"], [blind, circles]),
+            (["plain", "surfer"], [plain, plain]),
+            (["blind", "plain"], [blind, plain]),
+            (["hider", "fooled"], [hider, plain]),
+            (
+                ["hider", "wise"],
+                [
+                    Duel {
+                        hidden_hits: 15,
+                        ..hider
+                    },
+                    plain,
+                ],
+            ),
+        ];
+        pairings.extend(["p1", "p2", "p3", "p4"].map(|p| (["blind", p], [blind, plain])));
+        let t = traits(&pairings);
+        let with = |f: fn(&Traits) -> bool| -> Vec<&str> {
+            t.iter().filter(|(_, t)| f(t)).map(|(b, _)| *b).collect()
+        };
+        assert_eq!(with(|t| t.shields), ["shield1", "shield2"]);
+        assert_eq!(with(|t| t.shieldable), ["victim"]);
+        assert_eq!(with(|t| t.blind_powers), ["blind"]);
+        assert_eq!(with(|t| t.tutorial_surfer), ["surfer"]);
+        assert_eq!(with(|t| t.hides_shots), ["hider"]);
+        assert_eq!(with(|t| t.misses_hidden_shots), ["fooled"]);
+    }
+
+    #[test]
+    fn shielding_one_opponent_is_enough_for_the_tag() {
+        let mut p = Profile::default();
+        let tag = "situational-shielder";
+        assert!(!tags(&p).contains(&tag));
+        p.traits.shields = true;
+        assert!(tags(&p).contains(&tag));
+        // In most rounds it is the shielder's tag instead.
+        p.shield_rounds = 0.8;
+        p.mean.opp_bb = 0.8;
+        assert!(tags(&p).contains(&"shielder") && !tags(&p).contains(&tag));
     }
 }

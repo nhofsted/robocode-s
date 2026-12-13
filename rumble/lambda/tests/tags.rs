@@ -3,11 +3,12 @@
 //! The batch `tags` mode: tracks found through the recordings index files, features cached
 //! per track, the time budget, and the published file.
 
+use robocode_s_replay::style::Duel;
 use robocode_s_replay::{
     BulletTrack, ENERGY_SCALE, POS_SCALE, RobotFrame, RobotState, Track, encode,
 };
 use rumble_core::store::MemStore;
-use rumble_core::tags::{FeatureCache, ShotCache, StyleTags};
+use rumble_core::tags::{DuelCache, FeatureCache, StyleTags};
 use rumble_lambda::batch::tags::TagsReport;
 use rumble_lambda::batch::{Batch, Mode, Services};
 use rumble_lambda::cloudfront::MemCdn;
@@ -170,12 +171,12 @@ fn tags_from_recordings_cached_per_track() {
             .all(|r| r[0].is_some() && r[1].is_some())
     );
 
-    // The shots are counted in all recordings.
-    assert_eq!((first.shots_read, first.shots_pending), (10, 0));
+    // Every recording is counted for its pairing.
+    assert_eq!((first.duels_read, first.duels_pending), (10, 0));
 
     // A second run reads nothing new.
     let second = world.run(u64::MAX);
-    assert_eq!((second.tracks_read, second.shots_read), (0, 0));
+    assert_eq!((second.tracks_read, second.duels_read), (0, 0));
 }
 
 #[test]
@@ -223,7 +224,7 @@ fn tags_need_enough_rounds_and_respect_the_budget() {
     world.tick.store(10, Ordering::SeqCst);
     let starved = world.run(5);
     assert_eq!((starved.tracks_read, starved.tracks_pending), (0, 20));
-    assert_eq!((starved.shots_read, starved.shots_pending), (0, 20));
+    assert_eq!((starved.duels_read, starved.duels_pending), (0, 20));
     world.tick.store(0, Ordering::SeqCst);
 
     let report = world.run(u64::MAX);
@@ -336,11 +337,16 @@ fn shots_hidden_from_a_single_opponent_are_found_in_all_recordings() {
             }
         }
         // Both indexes list o.Opp01's rounds; they are read once.
-        assert_eq!(world.run(u64::MAX).shots_read, 120);
-        let cache: ShotCache = world.json(Bucket::State, "state/e1/tags/1v1-shots.json");
-        let shots = &cache.pairings["rec/e1/1v1/m.Hider_cccc/o.Opp01_00ff"];
-        assert_eq!(shots.0.len(), 4);
-        assert_eq!(shots.1, [[13, 13, 0], [0, 0, 0]]);
+        assert_eq!(world.run(u64::MAX).duels_read, 120);
+        let cache: DuelCache = world.json(Bucket::State, "state/e1/tags/1v1-duels.json");
+        let duels = &cache.pairings["rec/e1/1v1/m.Hider_cccc/o.Opp01_00ff"];
+        assert_eq!(duels.0.len(), 4);
+        let [hides, other] = duels
+            .1
+            .clone()
+            .map(|c| Duel::from_array(c.try_into().unwrap()));
+        assert_eq!((hides.rounds, hides.fired, hides.hidden), (4, 13, 13));
+        assert_eq!((other.rounds, other.fired), (4, 0));
         let file: StyleTags = world.json(Bucket::Site, "data/v1/tags/1v1.json");
         assert!(file.bots["m.Hider"].contains(&"shot-hider".to_string()));
         assert!(

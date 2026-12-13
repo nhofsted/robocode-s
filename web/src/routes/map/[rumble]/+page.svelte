@@ -58,7 +58,7 @@
 
 	// Colour by behaviour tags (types.ts `StyleTags`), where the division has them.
 	// Distinct on the dark panel, the first ones the most distinct.
-	const PALETTE = ['#ff6b4a', '#2ec4b6', '#ffd23f', '#ff8fc8', '#5ab0ff', '#9ad94a', '#c38bff', '#e9c9a0', '#4dd0e1', '#f78c2e', '#b8c4a0', '#f2f2f2', '#d4145a', '#1f9e89', '#a67c52', '#7b8cff'];
+	const PALETTE = ['#ff6b4a', '#2ec4b6', '#ffd23f', '#ff8fc8', '#5ab0ff', '#9ad94a', '#c38bff', '#e9c9a0', '#4dd0e1', '#f78c2e', '#b8c4a0', '#f2f2f2', '#d4145a', '#1f9e89', '#a67c52', '#7b8cff', '#d65cff', '#7a9a2e'];
 	// `?colour=tags` until the visitor picks; the URL follows the pick, so the view can be shared.
 	let pickedColour: 'aps' | 'tags' | undefined = $state(undefined);
 	const colourBy = $derived(pickedColour ?? (page.url.searchParams.get('colour') === 'tags' ? 'tags' : 'aps'));
