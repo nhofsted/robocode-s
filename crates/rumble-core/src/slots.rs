@@ -224,7 +224,7 @@ pub fn slot_pairs(metrics: &RumbleMetrics) -> Vec<(u32, u32)> {
 
 /// The slot items a counted `ok` battle may fill (§12.5): in 1v1 its pairing if either
 /// version is in the plan's `top` or the pairing is one of the plan's `slotPairs`; in melee
-/// each contestant in `top`.
+/// each contestant in `top`; in Masked none.
 pub fn groups(
     division: Division,
     vids: &[u32],
@@ -232,6 +232,9 @@ pub fn groups(
     pair: &dyn Fn(u32, u32) -> bool,
 ) -> Vec<Group> {
     match division {
+        // Masked keeps no recordings (yet): a slot's group names its division, and a pair
+        // is 1v1's.
+        Division::Masked => vec![],
         Division::OneVsOne => match vids {
             [a, b] if a != b && (top(*a) || top(*b) || pair(*a.min(b), *a.max(b))) => {
                 vec![Group::Pair {
@@ -503,6 +506,7 @@ pub fn hex_to_base64(hex: &str) -> Option<String> {
 /// Parses the vid part of a slot item key (also a recordings cache key).
 pub fn parse_key(division: Division, key: &str) -> Result<Group, String> {
     match division {
+        Division::Masked => Err(format!("masked keeps no slots ({key:?})")),
         Division::OneVsOne => {
             let (lo, hi) = key
                 .split_once('#')

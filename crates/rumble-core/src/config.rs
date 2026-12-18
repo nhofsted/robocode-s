@@ -44,6 +44,7 @@ pub struct PerDivision<T> {
     #[serde(rename = "1v1")]
     pub one_vs_one: T,
     pub melee: T,
+    pub masked: T,
 }
 
 impl<T> PerDivision<T> {
@@ -51,6 +52,7 @@ impl<T> PerDivision<T> {
         match division {
             Division::OneVsOne => &self.one_vs_one,
             Division::Melee => &self.melee,
+            Division::Masked => &self.masked,
         }
     }
 }
@@ -127,6 +129,7 @@ impl Default for BatchConfig {
             max_battles: PerDivision {
                 one_vs_one: 50,
                 melee: 10,
+                masked: 50,
             },
             deadline_minutes: 180,
         }
@@ -244,17 +247,20 @@ impl Default for PlanConfig {
             prior_variance: PerDivision {
                 one_vs_one: 16.0,
                 melee: 25.0,
+                masked: 16.0,
             },
             prior_weight: 3.0,
             opponent_variance: PerDivision {
                 one_vs_one: 625.0,
                 melee: 121.0,
+                masked: 625.0,
             },
             close_factor: 10.0,
             rank_factor: 2.0,
             min_hourly: PerDivision {
                 one_vs_one: 200,
                 melee: 20,
+                masked: 50,
             },
             headroom: 1.5,
         }
@@ -308,7 +314,8 @@ impl Default for SubmitConfig {
 #[serde(rename_all = "camelCase", default)]
 pub struct SyncConfig {
     pub enabled: bool,
-    /// The participants pages (`action=raw`).
+    /// The participants pages (`action=raw`). Masked has none (its members are 1v1's): its
+    /// entry is empty and never read.
     pub lists: PerDivision<String>,
     /// URL template with `{id}` and `{version}`, tried after the list's URL; empty: none.
     pub mirror: String,
@@ -331,6 +338,7 @@ impl Default for SyncConfig {
             lists: PerDivision {
                 one_vs_one: crate::participants::LIST_1V1.to_string(),
                 melee: crate::participants::LIST_MELEE.to_string(),
+                masked: String::new(),
             },
             mirror: crate::participants::DEFAULT_MIRROR.to_string(),
             min_list_share: 0.9,
@@ -348,9 +356,15 @@ impl Default for Config {
             engine_version: DEFAULT_ENGINE_VERSION,
             min_client: "0.2.0".to_string(),
             paused: false,
+            // Masked took its share from 1v1's 0.7, so clients without it (before 0.2.10)
+            // still split 1v1 and melee as before.
             divisions: PerDivision {
-                one_vs_one: DivisionConfig::with(35, 800, 600, 2, 0.7),
+                one_vs_one: DivisionConfig::with(35, 800, 600, 2, 0.55),
                 melee: DivisionConfig::with(35, 1000, 1000, 10, 0.3),
+                masked: DivisionConfig {
+                    hide_enemy_names: true,
+                    ..DivisionConfig::with(35, 800, 600, 2, 0.15)
+                },
             },
             weight_limits: WeightLimits::default(),
             batch: BatchConfig::default(),
@@ -413,15 +427,18 @@ mod tests {
                 "minClient": "0.2.0",
                 "paused": false,
                 "divisions": {
-                    "1v1": {"rounds": 35, "width": 800, "height": 600, "robots": 2, "share": 0.7,
+                    "1v1": {"rounds": 35, "width": 800, "height": 600, "robots": 2, "share": 0.55,
                             "gunCoolingRate": 0.1, "inactivityTime": 450, "sentryBorder": 100,
                             "hideEnemyNames": false},
                     "melee": {"rounds": 35, "width": 1000, "height": 1000, "robots": 10, "share": 0.3,
                               "gunCoolingRate": 0.1, "inactivityTime": 450, "sentryBorder": 100,
-                              "hideEnemyNames": false}
+                              "hideEnemyNames": false},
+                    "masked": {"rounds": 35, "width": 800, "height": 600, "robots": 2, "share": 0.15,
+                               "gunCoolingRate": 0.1, "inactivityTime": 450, "sentryBorder": 100,
+                               "hideEnemyNames": true}
                 },
                 "weightLimits": {"nano": 250, "micro": 750, "mini": 1500},
-                "batch": {"maxBattles": {"1v1": 50, "melee": 10}, "deadlineMinutes": 180},
+                "batch": {"maxBattles": {"1v1": 50, "melee": 10, "masked": 50}, "deadlineMinutes": 180},
                 "rate": {"workSeconds": 10, "resultsSeconds": 5},
                 "rep": {"startRate": 0.2, "floorRate": 0.01, "tau": 40.0, "verifierMin": 50,
                         "recorderMin": 20, "quarantineMatches": 20, "recheckOnPenalty": 20,
@@ -429,15 +446,16 @@ mod tests {
                         "settleBefore": 0},
                 "probation": {"battles": 10, "failShare": 0.8},
                 "slots": {"top": 50, "perSide": 5, "maxBytes": 262144},
-                "plan": {"priorVariance": {"1v1": 16.0, "melee": 25.0}, "priorWeight": 3.0,
-                         "opponentVariance": {"1v1": 625.0, "melee": 121.0},
+                "plan": {"priorVariance": {"1v1": 16.0, "melee": 25.0, "masked": 16.0}, "priorWeight": 3.0,
+                         "opponentVariance": {"1v1": 625.0, "melee": 121.0, "masked": 625.0},
                          "closeFactor": 10.0, "rankFactor": 2.0,
-                         "minHourly": {"1v1": 200, "melee": 20}, "headroom": 1.5},
+                         "minHourly": {"1v1": 200, "melee": 20, "masked": 50}, "headroom": 1.5},
                 "jar": {"maxBytes": 5242880, "maxUnpacked": 20971520, "maxEntries": 5000},
                 "submit": {"maxBots": 5, "versionsPerDay": 5, "minAccountDays": 30},
                 "sync": {"enabled": true,
                          "lists": {"1v1": "https://robowiki.net/w/index.php?title=RoboRumble/Participants&action=raw",
-                                   "melee": "https://robowiki.net/w/index.php?title=RoboRumble/Participants/Melee&action=raw"},
+                                   "melee": "https://robowiki.net/w/index.php?title=RoboRumble/Participants/Melee&action=raw",
+                                   "masked": ""},
                          "mirror": "https://robocode-archive.strangeautomata.com/robots/{id}_{version}.jar",
                          "minListShare": 0.9, "minEntries": 100, "maxDelistPerRun": 50,
                          "maxImportsPerRun": 200,
@@ -446,6 +464,7 @@ mod tests {
             })
         );
         assert_eq!(config.divisions.get(Division::Melee).robots, 10);
+        assert!(config.divisions.get(Division::Masked).hide_enemy_names);
     }
 
     #[test]

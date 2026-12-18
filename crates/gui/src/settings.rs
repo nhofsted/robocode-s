@@ -198,8 +198,12 @@ pub struct RumbleSettings {
     /// Battles at once; none: the client's default (`rumble_client::contributor::default_slots`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parallel: Option<usize>,
-    /// The divisions offered, by name (`1v1`, `melee`).
+    /// The divisions offered, by name (`1v1`, `masked`, `melee`).
     pub divisions: Vec<String>,
+    /// Masked was chosen or dropped by hand. Settings from before Masked (0.2.10) don't have
+    /// it, and there Masked follows 1v1.
+    #[serde(default)]
+    pub masked_chosen: bool,
     /// The user agreed to run the rumble's robots without a sandbox (sandbox `none`).
     pub unsandboxed_consent: bool,
 }
@@ -210,6 +214,7 @@ impl Default for RumbleSettings {
             server: String::new(),
             parallel: None,
             divisions: Division::ALL.iter().map(|d| d.to_string()).collect(),
+            masked_chosen: false,
             unsandboxed_consent: false,
         }
     }
@@ -218,14 +223,21 @@ impl Default for RumbleSettings {
 impl RumbleSettings {
     /// The divisions chosen (unknown names are dropped).
     pub fn divisions(&self) -> Vec<Division> {
+        let named = |d: Division| self.divisions.iter().any(|n| *n == d.to_string());
         Division::ALL
             .into_iter()
-            .filter(|d| self.divisions.iter().any(|n| *n == d.to_string()))
+            .filter(|&d| {
+                named(d)
+                    || (d == Division::Masked && !self.masked_chosen && named(Division::OneVsOne))
+            })
             .collect()
     }
 
     /// Chooses or drops a division.
     pub fn set_division(&mut self, division: Division, on: bool) {
+        if division == Division::Masked {
+            self.masked_chosen = true;
+        }
         let name = division.to_string();
         self.divisions.retain(|n| *n != name);
         if on {
@@ -590,6 +602,7 @@ mod tests {
                 server: "https://dev.example".into(),
                 parallel: Some(3),
                 divisions: vec!["melee".into()],
+                masked_chosen: true,
                 unsandboxed_consent: true,
             },
             check_updates: false,
@@ -673,12 +686,26 @@ mod tests {
     fn divisions_are_chosen_and_dropped_by_name() {
         let mut r = RumbleSettings::default();
         r.set_division(Division::Melee, false);
-        assert_eq!(r.divisions, ["1v1"]);
+        assert_eq!(r.divisions, ["1v1", "masked"]);
         r.set_division(Division::Melee, true);
         r.set_division(Division::Melee, true);
         assert_eq!(r.divisions(), Division::ALL);
         r.divisions = vec!["bogus".into(), "melee".into()];
         assert_eq!(r.divisions(), [Division::Melee]);
+    }
+
+    #[test]
+    fn masked_follows_1v1_in_settings_from_before_it() {
+        let old = Settings::parse(r#"{"rumble": {"divisions": ["1v1", "melee"]}}"#).unwrap();
+        assert_eq!(old.rumble.divisions(), Division::ALL);
+        let melee = Settings::parse(r#"{"rumble": {"divisions": ["melee"]}}"#).unwrap();
+        assert_eq!(melee.rumble.divisions(), [Division::Melee]);
+        // Dropped by hand, it stays dropped.
+        let mut r = old.rumble;
+        r.set_division(Division::Masked, false);
+        assert_eq!(r.divisions(), [Division::OneVsOne, Division::Melee]);
+        let text = serde_json::to_string(&r).unwrap();
+        assert!(text.contains(r#""maskedChosen":true"#), "{text}");
     }
 
     #[test]

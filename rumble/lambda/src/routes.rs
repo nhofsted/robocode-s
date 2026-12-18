@@ -583,7 +583,9 @@ impl App {
             paused: config.paused,
             github_client_id: self.settings.github_client_id.clone(),
             deterministic_rules: DETERMINISTIC_RULES,
-            divisions: Division::ALL
+            // Listed only: clients before 0.2.10 refuse an info with a division they
+            // don't know (see `Info::divisions`).
+            divisions: Division::LISTED
                 .iter()
                 .map(|&d| {
                     let division = config.divisions.get(d);

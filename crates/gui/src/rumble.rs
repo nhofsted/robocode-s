@@ -1365,10 +1365,11 @@ impl Rumble {
             ui.label("Divisions");
             ui.add_enabled_ui(phase == Phase::Idle, |ui| {
                 ui.horizontal(|ui| {
-                    for division in Division::ALL {
+                    for division in Division::SHOWN {
                         let mut on = settings.rumble.divisions().contains(&division);
                         let name = match division {
                             Division::OneVsOne => "1v1",
+                            Division::Masked => "Masked",
                             Division::Melee => "Melee",
                         };
                         if ui.checkbox(&mut on, name).changed() {
@@ -1751,10 +1752,14 @@ pub fn divisions_note(wanted: &[Division], slots: usize, cores: usize) -> Option
         } else {
             format!("This computer has {cores} cores: melee is out of reach.")
         };
-        let only = if wanted.contains(&Division::OneVsOne) {
-            " Only 1v1 is offered."
-        } else {
-            ""
+        let only = match (
+            wanted.contains(&Division::OneVsOne),
+            wanted.contains(&Division::Masked),
+        ) {
+            (true, true) => " Only 1v1 and Masked are offered.",
+            (true, false) => " Only 1v1 is offered.",
+            (false, true) => " Only Masked is offered.",
+            (false, false) => "",
         };
         return Some(format!(
             "A melee battle takes {MELEE_SLOTS} of the parallel battles (it has {slots}). {fix}{only}"

@@ -401,7 +401,7 @@ fn total_memory_gib() -> Option<u64> {
 pub fn slot_cost(division: Division) -> usize {
     match division {
         Division::Melee => MELEE_SLOTS,
-        Division::OneVsOne => 1,
+        Division::OneVsOne | Division::Masked => 1,
     }
 }
 
@@ -885,7 +885,7 @@ impl Contributor {
             .offered
             .iter()
             .map(|d| match d {
-                Division::OneVsOne => MAX_BATCH_1V1,
+                Division::OneVsOne | Division::Masked => MAX_BATCH_1V1,
                 Division::Melee => MAX_BATCH_MELEE,
             })
             .max()

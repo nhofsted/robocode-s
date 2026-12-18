@@ -76,6 +76,7 @@ pub fn division_code(division: Division) -> u8 {
     match division {
         Division::OneVsOne => 0,
         Division::Melee => 1,
+        Division::Masked => 2,
     }
 }
 
@@ -83,6 +84,7 @@ pub fn division_from_code(code: u8) -> Result<Division, String> {
     match code {
         0 => Ok(Division::OneVsOne),
         1 => Ok(Division::Melee),
+        2 => Ok(Division::Masked),
         _ => Err(format!("bad division code {code}")),
     }
 }

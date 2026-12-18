@@ -534,7 +534,7 @@ pub fn plan(state: &State, config: &Config, input: &PlanInput) -> Plan {
     let mut overflow_anchors = Vec::new();
     let mut partners = BTreeMap::new();
     match division {
-        Division::OneVsOne => {
+        Division::OneVsOne | Division::Masked => {
             let (quotas, overflow) = pair_quotas(&pr, hourly, extra, seed);
             let mut at = 0;
             for i in 0..pr.len() {

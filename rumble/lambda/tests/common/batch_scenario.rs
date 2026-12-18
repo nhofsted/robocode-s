@@ -479,8 +479,23 @@ pub fn run(world: &World, data_dir: &Path) {
     assert!(report.plan.hours.is_empty());
     let index: RumbleIndex = world.json("data/v1/rumbles.json");
     let ids: Vec<&str> = index.rumbles.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, vec!["1v1", "1v1-mini", "1v1-micro", "1v1-nano"]);
+    // Masked ranks the bots of 1v1 (none of its battles ran here).
+    assert_eq!(
+        ids,
+        vec![
+            "1v1",
+            "1v1-mini",
+            "1v1-micro",
+            "1v1-nano",
+            "masked",
+            "masked-mini",
+            "masked-micro",
+            "masked-nano"
+        ]
+    );
     assert_eq!(index.rumbles[0].bots, 50);
+    assert_eq!(index.rumbles[4].bots, 50);
+    assert_eq!(index.rumbles[4].battles, 0);
     let rankings: Rankings = world.json("data/v1/rankings/1v1.json");
     assert_eq!(rankings.bots.len(), 50);
     assert_eq!(rankings.bots[0].rank, 1);

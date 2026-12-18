@@ -151,7 +151,7 @@ pub fn run_states(batch: &Batch, config: &Config) -> Result<Planned, String> {
         .read_json(Bucket::State, USERS_KEY)?
         .unwrap_or_default();
     let users_before = users.clone();
-    let mut last_hour = [0i64; 2];
+    let mut last_hour = [0i64; 3];
     report.hours = hours_to_fold(first_done, now);
     for &hour in &report.hours {
         let items = store.query_log(engine, hour).map_err(|e| e.to_string())?;
@@ -199,7 +199,7 @@ pub fn run_states(batch: &Batch, config: &Config) -> Result<Planned, String> {
         let top = top_from_snapshots(&division_snapshots, &versions, config.slots.top);
         let slot_pairs = match division {
             Division::OneVsOne => super::slot_pairs::read(batch, engine)?,
-            Division::Melee => Vec::new(),
+            Division::Melee | Division::Masked => Vec::new(),
         };
         let last = u64::try_from(last_hour[division_index(division)]).unwrap_or(0);
         let plan: Plan = plan::plan(

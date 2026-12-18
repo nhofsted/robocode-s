@@ -53,7 +53,7 @@ impl DivisionPlan {
     /// Whether the plan has battles: at least two active bots.
     pub fn has_work(&self) -> bool {
         match self.plan.division {
-            Division::OneVsOne => !self.plan.pairs.is_empty(),
+            Division::OneVsOne | Division::Masked => !self.plan.pairs.is_empty(),
             Division::Melee => !self.plan.anchors.is_empty(),
         }
     }
@@ -271,7 +271,7 @@ impl WorkServer {
             .expect("offered divisions have plans");
         while battles.len() < wanted {
             let mut vids = match division {
-                Division::OneVsOne => {
+                Division::OneVsOne | Division::Masked => {
                     let (u1, u2) = (uniform(&mut random), uniform(&mut random));
                     match plan.pairs.draw(u1, u2) {
                         Some((a, b)) => vec![a, b],

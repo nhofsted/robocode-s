@@ -200,7 +200,8 @@ pub fn run(batch: &Batch, config: &Config) -> Result<SyncReport, String> {
 
     // 1. The lists; an untrusted one changes nothing in its division.
     let mut listings: BTreeMap<Division, Listing> = BTreeMap::new();
-    for division in Division::ALL {
+    // Masked has no list: its members are 1v1's.
+    for division in Division::LISTED {
         let name = division.as_str();
         let url = config.sync.lists.get(division);
         let checked = fetch_list(batch, url).and_then(|list| {
