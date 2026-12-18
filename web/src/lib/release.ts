@@ -15,33 +15,33 @@ const file = (suffix: string, size: number, label: string): Asset => ({
 });
 
 export const WINDOWS = {
-	setup: file('windows-x86_64-setup.exe', 20_776_524, 'Installer (.exe)'),
-	zip: file('windows-x86_64.zip', 27_884_936, 'Archive (.zip)')
+	setup: file('windows-x86_64-setup.exe', 20_805_868, 'Installer (.exe)'),
+	zip: file('windows-x86_64.zip', 27_944_367, 'Archive (.zip)')
 };
 
 export const LINUX = {
 	x86_64: [
-		file('linux-x86_64.deb', 14_190_952, '.deb'),
-		file('linux-x86_64.rpm', 15_643_196, '.rpm'),
-		file('linux-x86_64.tar.gz', 20_372_371, '.tar.gz')
+		file('linux-x86_64.deb', 14_197_256, '.deb'),
+		file('linux-x86_64.rpm', 15_648_684, '.rpm'),
+		file('linux-x86_64.tar.gz', 20_382_434, '.tar.gz')
 	],
 	aarch64: [
-		file('linux-aarch64.deb', 13_356_428, '.deb'),
-		file('linux-aarch64.rpm', 14_607_956, '.rpm'),
-		file('linux-aarch64.tar.gz', 19_565_592, '.tar.gz')
+		file('linux-aarch64.deb', 13_362_428, '.deb'),
+		file('linux-aarch64.rpm', 14_615_620, '.rpm'),
+		file('linux-aarch64.tar.gz', 19_573_954, '.tar.gz')
 	]
 };
 
 export const MACOS = {
 	aarch64: [
-		file('macos-aarch64.dmg', 20_600_370, 'Disk image (.dmg)'),
-		file('macos-aarch64.app.zip', 19_272_603, 'App (.app.zip)'),
-		file('macos-aarch64.tar.gz', 19_202_744, 'Archive (.tar.gz)')
+		file('macos-aarch64.dmg', 20_604_758, 'Disk image (.dmg)'),
+		file('macos-aarch64.app.zip', 19_276_672, 'App (.app.zip)'),
+		file('macos-aarch64.tar.gz', 19_205_104, 'Archive (.tar.gz)')
 	],
 	x86_64: [
-		file('macos-x86_64.dmg', 22_021_587, 'Disk image (.dmg)'),
-		file('macos-x86_64.app.zip', 19_914_799, 'App (.app.zip)'),
-		file('macos-x86_64.tar.gz', 19_837_856, 'Archive (.tar.gz)')
+		file('macos-x86_64.dmg', 21_399_026, 'Disk image (.dmg)'),
+		file('macos-x86_64.app.zip', 19_914_703, 'App (.app.zip)'),
+		file('macos-x86_64.tar.gz', 19_835_302, 'Archive (.tar.gz)')
 	]
 };
 
