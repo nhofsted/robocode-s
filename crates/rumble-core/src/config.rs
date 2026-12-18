@@ -356,10 +356,11 @@ impl Default for Config {
             engine_version: DEFAULT_ENGINE_VERSION,
             min_client: "0.2.0".to_string(),
             paused: false,
-            // Masked took its share from 1v1's 0.7, so clients without it (before 0.2.10)
-            // still split 1v1 and melee as before.
+            // Shares weigh the divisions a client offers: 1v1 and melee keep theirs, so clients
+            // without Masked (before 0.2.10) split as before; one with all three gives Masked
+            // 0.15 / 1.15, about 13% of its batches.
             divisions: PerDivision {
-                one_vs_one: DivisionConfig::with(35, 800, 600, 2, 0.55),
+                one_vs_one: DivisionConfig::with(35, 800, 600, 2, 0.7),
                 melee: DivisionConfig::with(35, 1000, 1000, 10, 0.3),
                 masked: DivisionConfig {
                     hide_enemy_names: true,
@@ -427,7 +428,7 @@ mod tests {
                 "minClient": "0.2.0",
                 "paused": false,
                 "divisions": {
-                    "1v1": {"rounds": 35, "width": 800, "height": 600, "robots": 2, "share": 0.55,
+                    "1v1": {"rounds": 35, "width": 800, "height": 600, "robots": 2, "share": 0.7,
                             "gunCoolingRate": 0.1, "inactivityTime": 450, "sentryBorder": 100,
                             "hideEnemyNames": false},
                     "melee": {"rounds": 35, "width": 1000, "height": 1000, "robots": 10, "share": 0.3,

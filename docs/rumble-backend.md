@@ -54,9 +54,9 @@ All tunables are one struct, `rumble_core::Config`, with the defaults below in c
 | `engineVersion` | `ENGINE_VERSION` of the Lambda build | The engine version being ranked and handed out. Changing it starts the new version's pairings (§10.6). |
 | `minClient` | `"0.2.0"` | Oldest client release accepted (semver; `X-Rumble-Client`). |
 | `paused` | `false` | Work requests get 204 (results are still accepted). |
-| `divisions.1v1` | rounds 35, field 800×600, robots 2, share 0.55 | Battle rules per division; `gunCoolingRate` 0.1, `inactivityTime` 450, `sentryBorder` 100, `hideEnemyNames` false but in Masked. |
+| `divisions.1v1` | rounds 35, field 800×600, robots 2, share 0.7 | Battle rules per division; `gunCoolingRate` 0.1, `inactivityTime` 450, `sentryBorder` 100, `hideEnemyNames` false but in Masked. |
 | `divisions.melee` | rounds 35, field 1000×1000, robots 10, share 0.3 | |
-| `divisions.masked` | as 1v1, `hideEnemyNames` true, share 0.15 | ADR 0032 (1v1 had 0.7). Other per-division settings: `maxBattles` 50, `priorVariance` 16, `opponentVariance` 625, `minHourly` 50; `sync.lists.masked` is empty. |
+| `divisions.masked` | as 1v1, `hideEnemyNames` true, share 0.15 | ADR 0032. Shares weigh the divisions a client offers: with all three, about 61% 1v1, 13% Masked, 26% melee; without Masked, 70% and 30% as before. Other per-division settings: `maxBattles` 50, `priorVariance` 16, `opponentVariance` 625, `minHourly` 50; `sync.lists.masked` is empty. |
 | `weightLimits` | nano 250, micro 750, mini 1500 | Codesize must be **below** the limit. |
 | `batch.maxBattles` | 1v1 50, melee 10 | Per work request. |
 | `batch.deadlineMinutes` | 180 | Results after the deadline are refused. |
@@ -453,7 +453,7 @@ V(A,B)    = gain(n) · close · mean_{r ∈ R(A,B)} ½ (contested_A,r · coverag
 
 ### 10.4 Serving a batch (`api`, `GET work`)
 
-1. Choose divisions: among the client's `divisions` (absent: the listed ones), each with probability ∝ its `share` (1v1 0.55, masked 0.15, melee 0.3) among those it offers; a batch is one division. Masked is served like 1v1.
+1. Choose divisions: among the client's `divisions` (absent: the listed ones), each with probability ∝ its `share` (1v1 0.7, masked 0.15, melee 0.3) among those it offers; a batch is one division. Masked is served like 1v1.
 2. If the user may verify (rep ≥ `rep.verifierMin`, state `new`): up to `⌈max/2⌉` battles from `V#<E>` (oldest first, reading on past pages it cannot take from, at most 40 pages of 25, `NOT contains(uids, me)`, unclaimed or claim expired), each claimed with a conditional UpdateItem `cl = me, cu = now + deadline`. Probation battles (§12.3) come from the same queue. Watch requests (M6) likewise.
 3. Fill the rest from the plan: **1v1** samples pairings with probability ∝ remaining quota (an alias table rebuilt when the plan changes; the instance decrements its copy). When the instance has used its quotas, it samples the overflow quotas the same way, and after those ∝ all the quotas, so extra volunteers still get the most useful pairings. **Melee** samples an anchor ∝ remaining anchor quota (then overflow anchors, as in 1v1), then adds 9 partners one at a time, each sampled ∝ `Σ V(chosen, O)` over the anchor's and the chosen bots' partner lists (bots not yet in the battle).
 4. Seeds: 64 random bits each (`getrandom`). Robot order: shuffled.
