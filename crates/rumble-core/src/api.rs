@@ -157,6 +157,17 @@ pub struct InfoDivision {
     pub robots: u32,
 }
 
+/// [`Info::divisions`] without the divisions this build doesn't know.
+fn known_divisions<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<InfoDivision>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(all
+        .into_iter()
+        .filter_map(|d| serde_json::from_value(d).ok())
+        .collect())
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
@@ -166,6 +177,9 @@ pub struct Info {
     pub paused: bool,
     pub github_client_id: String,
     pub deterministic_rules: u32,
+    /// The listed divisions ([`Division::LISTED`]): clients before 0.2.10 refuse an info
+    /// with a division they don't know. Clients since skip such a division.
+    #[serde(deserialize_with = "known_divisions")]
     pub divisions: Vec<InfoDivision>,
     pub downloads: String,
 }
@@ -198,7 +212,8 @@ impl WorkQuery {
         )
     }
 
-    /// Parses a query string (`slots` optional, default 1; `divisions` optional, default all;
+    /// Parses a query string (`slots` optional, default 1; `divisions` optional, default the
+    /// listed ones, which every client knows;
     /// `twice` optional, `1` for true).
     pub fn parse(query: &str) -> Result<WorkQuery, String> {
         let (mut engine, mut max, mut divisions, mut slots) = (None, None, None, 1);
@@ -233,7 +248,7 @@ impl WorkQuery {
         Ok(WorkQuery {
             engine: engine.ok_or("engine is required")?,
             max,
-            divisions: divisions.unwrap_or_else(|| Division::ALL.to_vec()),
+            divisions: divisions.unwrap_or_else(|| Division::LISTED.to_vec()),
             slots,
             twice,
         })
@@ -1037,6 +1052,13 @@ mod tests {
     fn info() {
         let info: Info = round_trip(INFO);
         assert_eq!(info.divisions[1].id, Division::Melee);
+        // A division this build doesn't know is skipped, not an error.
+        let mut json: serde_json::Value = serde_json::from_str(INFO).unwrap();
+        let mut future = json["divisions"][0].clone();
+        future["id"] = "teams".into();
+        json["divisions"].as_array_mut().unwrap().push(future);
+        let info: Info = serde_json::from_value(json).unwrap();
+        assert_eq!(info.divisions.len(), 2);
     }
 
     #[test]
@@ -1218,7 +1240,7 @@ mod tests {
         );
         assert_eq!(WorkQuery::parse(&twice.to_query()), Ok(twice));
         let minimal = WorkQuery::parse("engine=2&max=5").unwrap();
-        assert_eq!(minimal.divisions, Division::ALL.to_vec());
+        assert_eq!(minimal.divisions, Division::LISTED.to_vec());
         assert_eq!(minimal.slots, 1);
         assert!(!minimal.twice);
         assert!(WorkQuery::parse("max=5").is_err());

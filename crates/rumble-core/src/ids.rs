@@ -85,24 +85,53 @@ pub fn parse_uid(uid: &str) -> Result<u64, String> {
 pub enum Division {
     OneVsOne,
     Melee,
+    /// 1v1 with the enemy's name hidden from the robots (`hideEnemyNames`): the bots of 1v1,
+    /// ranked apart (ADR 0032). Its members are 1v1's ([`Division::roster`]).
+    Masked,
 }
 
 impl Division {
-    /// Every division built in M4.
-    pub const ALL: [Division; 2] = [Division::OneVsOne, Division::Melee];
+    /// Every division, in the order of per-division arrays (Masked came after M4, so last).
+    pub const ALL: [Division; 3] = [Division::OneVsOne, Division::Melee, Division::Masked];
+
+    /// The divisions a version is entered in (`dv`; the participants lists, submissions,
+    /// imports). A division that isn't listed takes its members from [`Division::roster`].
+    pub const LISTED: [Division; 2] = [Division::OneVsOne, Division::Melee];
+
+    /// The divisions in the order the site and the GUI show them.
+    pub const SHOWN: [Division; 3] = [Division::OneVsOne, Division::Masked, Division::Melee];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Division::OneVsOne => "1v1",
             Division::Melee => "melee",
+            Division::Masked => "masked",
         }
+    }
+
+    /// The listed division whose members are this division's: Masked's are 1v1's.
+    pub const fn roster(self) -> Division {
+        match self {
+            Division::Masked => Division::OneVsOne,
+            d => d,
+        }
+    }
+
+    /// Whether a version entered in `divisions` (its `dv`) is a member of this division.
+    pub fn member(self, divisions: &[Division]) -> bool {
+        divisions.contains(&self.roster())
+    }
+
+    /// Two robots a battle, pairings stored by pair (1v1 and Masked); melee has many.
+    pub const fn is_duel(self) -> bool {
+        matches!(self, Division::OneVsOne | Division::Masked)
     }
 
     /// What a counted battle of the division adds to its contributor's battle counter (the
     /// contributors ranking): a melee battle takes about five times the CPU of a 1v1 battle.
     pub const fn weight(self) -> u64 {
         match self {
-            Division::OneVsOne => 1,
+            Division::OneVsOne | Division::Masked => 1,
             Division::Melee => 5,
         }
     }
@@ -121,6 +150,7 @@ impl FromStr for Division {
         match text {
             "1v1" => Ok(Division::OneVsOne),
             "melee" => Ok(Division::Melee),
+            "masked" => Ok(Division::Masked),
             _ => Err(format!("unknown division {text:?}")),
         }
     }
@@ -370,6 +400,14 @@ mod tests {
             RumbleId::new(Division::OneVsOne, WeightClass::Mega).to_string(),
             "1v1"
         );
+        assert_eq!(
+            RumbleId::new(Division::Masked, WeightClass::Mini).to_string(),
+            "masked-mini"
+        );
+        assert_eq!("masked".parse(), Ok(Division::Masked));
+        assert_eq!(Division::Masked.roster(), Division::OneVsOne);
+        assert!(Division::Masked.member(&[Division::OneVsOne]));
+        assert!(!Division::Masked.member(&[Division::Melee]));
         assert!("1v1-mega".parse::<RumbleId>().is_err());
         assert!("1v1-big".parse::<RumbleId>().is_err());
     }

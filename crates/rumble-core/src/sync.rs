@@ -162,10 +162,10 @@ impl SyncInput<'_> {
 }
 
 /// Groups a bot's listing by version: each listed version with its divisions (in
-/// `Division::ALL` order) and an entry (the first division's).
+/// `Division::LISTED` order) and an entry (the first division's).
 fn by_version<'a>(listed: &BTreeMap<Division, &'a Entry>) -> Vec<(&'a Entry, Vec<Division>)> {
     let mut out: Vec<(&Entry, Vec<Division>)> = Vec::new();
-    for division in Division::ALL {
+    for division in Division::LISTED {
         let Some(&entry) = listed.get(&division) else {
             continue;
         };
@@ -441,7 +441,7 @@ fn plan_bot(
     let active_after = |vid: u32| targets.iter().any(|(v, t)| v.vid == vid && !t.is_empty());
     let (current, divisions, state) = if listed_somewhere {
         // The version on the first list (1v1, then melee) is current.
-        let primary = Division::ALL.iter().find_map(|d| {
+        let primary = Division::LISTED.iter().find_map(|d| {
             let entry = listing.get(d)?;
             if let Some((v, _)) = targets
                 .iter()

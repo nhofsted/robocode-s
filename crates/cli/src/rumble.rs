@@ -52,8 +52,8 @@ Options of every command:
 Options of `run`:
   --parallel N           battles at once (default: half the cores, and one per 2 GiB
                          of memory); a melee battle takes 5 of them
-  --divisions LIST       1v1, melee or 1v1,melee (default both; melee needs 5
-                         parallel battles)
+  --divisions LIST       some of 1v1, masked and melee, e.g. 1v1,masked (default
+                         all; melee needs 5 parallel battles)
   --sandbox KIND         what robots run in: os, bwrap, docker, podman, none, as for
                          `robocode-s battle --sandbox` (default os where there is one)
   --unsandboxed          run robots as plain processes (--sandbox none): the rumble
@@ -300,7 +300,7 @@ impl RunOptions {
                         }
                     }
                     if divisions.is_empty() {
-                        return Err("--divisions needs 1v1, melee or both".into());
+                        return Err("--divisions needs 1v1, masked or melee".into());
                     }
                     o.divisions = divisions;
                 }
@@ -425,7 +425,14 @@ impl ImportOptions {
             }
             return Ok(o);
         }
-        o.division = division.ok_or("admin import needs --division 1v1 or --division melee")?;
+        let division = division.ok_or("admin import needs --division 1v1 or --division melee")?;
+        if !Division::LISTED.contains(&division) {
+            return Err(format!(
+                "admin import: {division} takes its bots from {}",
+                division.roster()
+            ));
+        }
+        o.division = division;
         Ok(o)
     }
 }
@@ -1135,7 +1142,7 @@ fn run_history(parsed: &Parsed, o: &ImportOptions, path: &Path) -> Result<(), St
     let dataset = history::parse_dataset(&text, dir)?;
     let fetcher = HttpFetcher::new();
     let mut listed = history::Listed::new();
-    for division in Division::ALL {
+    for division in Division::LISTED {
         let source = import::default_list(division);
         let list = import::load_list(source, &fetcher)?;
         for entry in list.entries {
@@ -1245,6 +1252,11 @@ mod tests {
         assert!(parse("run --parallel").is_err());
         assert!(parse("run --batches 0").is_err());
         assert!(parse("run --divisions 2v2").is_err());
+        assert_eq!(
+            run_options("run --divisions masked").divisions,
+            [Division::Masked]
+        );
+        assert!(parse("admin import --division masked --list l.txt").is_err());
         assert!(parse("run --divisions ,").is_err());
         assert!(parse("run --sandbox nothing").is_err());
         assert!(parse("run --bogus").is_err());

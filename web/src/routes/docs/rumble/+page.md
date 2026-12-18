@@ -10,13 +10,16 @@ The robocode-s rumble is a continuously running league. Every bot fights every o
 | Division | Battle | Rounds | Battlefield |
 |---|---|---|---|
 | 1v1 | two bots | 35 | 800 × 600 |
+| Masked | two bots, names hidden from them | 35 | 800 × 600 |
 | Melee | ten bots at once | 35 | 1000 × 1000 |
 | Teams | two teams of up to five | 10 | 1200 × 1200 |
 | Twin Duel | two teams of two | 75 | 800 × 800 |
 
 These are classic RoboRumble's settings, *initial* for now.
 
-1v1 and melee also have **weight-class rumbles** for small bots, by codesize (the bytecode size of the robot's classes): **mini** under 1500 bytes, **micro** under 750, **nano** under 250. A nano bot appears in the nano, micro, mini and general rankings; in each, it is ranked only against the bots of that class.
+**Masked** is 1v1 with the enemy's name hidden from the robots (classic's `hideEnemyNames`): a robot sees its opponent as `#0` or `#1`, in scans, hits and deaths alike. Lists of opponents to shield against, data shipped for named opponents and other special cases by name don't work there, so it ranks what a bot does when it doesn't know who it fights. Every 1v1 bot is in Masked too; there is nothing to enter. Masked battles aren't recorded for replays yet.
+
+1v1, Masked and melee also have **weight-class rumbles** for small bots, by codesize (the bytecode size of the robot's classes): **mini** under 1500 bytes, **micro** under 750, **nano** under 250. A nano bot appears in the nano, micro, mini and general rankings; in each, it is ranked only against the bots of that class.
 
 ## How scores are computed
 
@@ -56,7 +59,7 @@ Anyone with a GitHub account can lend their computer: `robocode-s rumble login`,
 
 ## Entering a bot
 
-1. **Sign in with GitHub** and [submit](/submit) a robot jar, or a URL to mirror it from. Choose divisions (1v1 and melee for now).
+1. **Sign in with GitHub** and [submit](/submit) a robot jar, or a URL to mirror it from. Choose divisions (1v1 and melee for now; a 1v1 bot is in Masked too).
 2. **Static checks** run immediately: jar structure, robot properties, the robot class, codesize.
 3. **Probation:** a few battles on trusted clients. Bots that fail to load, crash or get disabled every round are deactivated, with a message to the author.
 4. **Ranked:** the bot enters normal scheduling. A new version starts with fresh pairings; the previous version is retired.

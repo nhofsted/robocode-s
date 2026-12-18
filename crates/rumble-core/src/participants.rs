@@ -26,11 +26,12 @@ pub const MAX_JAR_BYTES: u64 = 5 << 20;
 /// The page itself.
 pub const MAX_LIST_BYTES: u64 = 16 << 20;
 
-/// The list URL of a division.
+/// The list URL of a division; Masked has none (its members are 1v1's).
 pub fn default_list(division: Division) -> &'static str {
     match division {
         Division::OneVsOne => LIST_1V1,
         Division::Melee => LIST_MELEE,
+        Division::Masked => "",
     }
 }
 

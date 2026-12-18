@@ -39,6 +39,7 @@ pub fn division_index(division: Division) -> usize {
     match division {
         Division::OneVsOne => 0,
         Division::Melee => 1,
+        Division::Masked => 2,
     }
 }
 
@@ -93,7 +94,7 @@ pub fn day_of(unix: u64) -> u16 {
 pub struct HourReport {
     /// Counted battles per division (`Division::ALL` order): the weights of the hour's
     /// counted (not failed, not held) records, whether or not a state folded them.
-    pub battles: [i64; 2],
+    pub battles: [i64; 3],
     /// Records folded into some state.
     pub folded: u64,
     /// Log items skipped because they are held (a quarantined user's).
@@ -172,16 +173,22 @@ fn plan_bot(version: &VersionItem) -> PlanBot {
     }
 }
 
-/// The division's planned (active) and probation versions, by vid.
+/// The division's planned (active) and probation versions, by vid. Probation runs in the
+/// listed divisions only: Masked plans a version once 1v1's probation made it active.
 pub fn plan_bots(versions: &[VersionItem], division: Division) -> (Vec<PlanBot>, Vec<PlanBot>) {
-    let of = |state: VersionState| -> Vec<PlanBot> {
+    let of = |state: VersionState, member: &dyn Fn(&VersionItem) -> bool| -> Vec<PlanBot> {
         versions
             .iter()
-            .filter(|v| v.state == state && v.divisions.contains(&division))
+            .filter(|v| v.state == state && member(v))
             .map(plan_bot)
             .collect()
     };
-    (of(VersionState::Active), of(VersionState::Probation))
+    (
+        of(VersionState::Active, &|v| division.member(&v.divisions)),
+        of(VersionState::Probation, &|v| {
+            v.divisions.contains(&division)
+        }),
+    )
 }
 
 /// The vids of active versions ranked in the top `top` of one of the snapshots (§10.5
@@ -214,7 +221,7 @@ pub fn ranking(
 ) -> Vec<u32> {
     let mut active: Vec<(u32, u32)> = versions
         .iter()
-        .filter(|v| v.state == VersionState::Active && v.divisions.contains(&division))
+        .filter(|v| v.state == VersionState::Active && division.member(&v.divisions))
         .map(|v| {
             let rank = snapshot
                 .and_then(|s| s.get(&v.bot))
@@ -708,7 +715,7 @@ mod tests {
             log(SYSTEM_UID, &[record(1, 2, None).negated()], false),
         ];
         let report = fold_hour(&mut states, 2026102410, &items);
-        assert_eq!(report.battles, [0, 0]);
+        assert_eq!(report.battles, [0, 0, 0]);
         assert_eq!(report.held, 1);
         assert_eq!(report.folded, 3);
         assert_eq!(
@@ -969,6 +976,11 @@ mod tests {
         let (active, _) = plan_bots(&versions, Division::Melee);
         assert_eq!(active.len(), 1);
         assert_eq!(ranking(None, &versions, Division::OneVsOne), vec![1, 2]);
+        // Masked plans 1v1's active versions; probation runs in 1v1 only.
+        let (active, probation) = plan_bots(&versions, Division::Masked);
+        assert_eq!(active.iter().map(|b| b.vid).collect::<Vec<_>>(), vec![1, 2]);
+        assert!(probation.is_empty());
+        assert_eq!(ranking(None, &versions, Division::Masked), vec![1, 2]);
         // Retired and delisted versions are neither planned nor dropped: their pairings stay,
         // frozen. Failed and removed ones go.
         assert!(dropped_versions(&versions).is_empty());

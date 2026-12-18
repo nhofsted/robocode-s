@@ -109,7 +109,14 @@
 
 	<section id="replays" class="replay panel">
 		<h2>Watch a battle</h2>
-		{#if data.summary.division !== '1v1'}
+		{#if data.summary.division === 'masked'}
+			<p>
+				Masked battles aren't recorded yet. The same bots meet with their names known in
+				<a href={resolve('/pairing/[rumble]/[a]/[b]', { rumble: rumble.replace(/^masked/, '1v1'), a: data.a.id, b: data.b.id })}
+					>the 1v1 pairing</a
+				>.
+			</p>
+		{:else if data.summary.division !== '1v1'}
 			<p>
 				Melee rounds are recorded per bot, with all the robots in the field: see the replays on
 				<a href={botHref(data.a.id)}>{shortName(data.a.id)}</a>'s and

@@ -13,10 +13,23 @@ export const METRICS: { key: MetricKey; label: string; title: string; digits: nu
 
 export const DIVISION_NAMES: Record<Division, string> = {
 	'1v1': '1v1',
+	masked: 'Masked',
 	melee: 'Melee',
 	teams: 'Teams',
 	twinduel: 'Twin Duel'
 };
+
+/** The order the site shows divisions in. */
+export const DIVISION_ORDER: Division[] = ['1v1', 'masked', 'melee', 'teams', 'twinduel'];
+
+/** Rumbles in the site's order: by division ([`DIVISION_ORDER`]), then as given. */
+export function inDivisionOrder<T extends Pick<RumbleSummary, 'division'>>(rumbles: T[]): T[] {
+	const at = (r: T) => DIVISION_ORDER.indexOf(r.division);
+	return rumbles
+		.map((r, i) => ({ r, i }))
+		.sort((x, y) => at(x.r) - at(y.r) || x.i - y.i)
+		.map(({ r }) => r);
+}
 
 export const CLASS_NAMES: Record<WeightClass, string> = {
 	mega: 'General',

@@ -103,7 +103,7 @@ impl Catalog<'_> {
     pub fn ranked(&self, division: Division) -> Vec<&VersionItem> {
         let mut by_bot: BTreeMap<&str, Vec<&VersionItem>> = BTreeMap::new();
         for v in self.versions {
-            if v.state == VersionState::Active && v.divisions.contains(&division) {
+            if v.state == VersionState::Active && division.member(&v.divisions) {
                 by_bot.entry(v.bot.as_str()).or_default().push(v);
             }
         }
@@ -160,7 +160,9 @@ impl RumbleRun {
     pub fn summary(&self, config: &Config, state: &State, engine: u32) -> RumbleSummary {
         let division = config.divisions.get(self.id.division);
         let battles = match self.id.division {
-            Division::OneVsOne => self.metrics.bots.iter().map(|b| b.battles).sum::<u64>() / 2,
+            Division::OneVsOne | Division::Masked => {
+                self.metrics.bots.iter().map(|b| b.battles).sum::<u64>() / 2
+            }
             Division::Melee => state.battles,
         };
         RumbleSummary {

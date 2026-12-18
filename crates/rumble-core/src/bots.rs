@@ -50,6 +50,18 @@ fn sorted_divisions(divisions: impl IntoIterator<Item = Division>) -> Vec<Divisi
     list
 }
 
+/// A version is entered in listed divisions only ([`Division::LISTED`]); Masked's members
+/// are 1v1's.
+fn check_listed(divisions: &[Division]) -> Result<(), ApiError> {
+    match divisions.iter().find(|d| !Division::LISTED.contains(d)) {
+        Some(d) => Err(ApiError::new(
+            ErrorCode::BadRequest,
+            format!("divisions: {d} takes its bots from {}", d.roster()),
+        )),
+        None => Ok(()),
+    }
+}
+
 fn non_empty(text: &str) -> Option<String> {
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
@@ -77,6 +89,7 @@ pub fn submit<S: Store + ?Sized>(
             "divisions: at least one",
         ));
     }
+    check_listed(divisions)?;
     let user = store
         .get_user(&user.uid)?
         .ok_or_else(|| ApiError::new(ErrorCode::Unauthorized, "unknown user"))?;
@@ -365,6 +378,7 @@ pub fn import<S: Store + ?Sized>(
         ));
     }
     let division = request.division;
+    check_listed(&[division])?;
     let bot = store.get_bot(&info.bot_id)?;
     if bot.as_ref().is_some_and(|b| b.state == BotState::Removed) {
         return Err(forbidden(format!("{} was taken down", info.bot_id)));
@@ -1258,6 +1272,9 @@ mod tests {
                 .result,
             ImportResult::Exists
         );
+        let masked = import_request("jk.B", "1", 'a', Division::Masked);
+        let refused = import(&store, &masked, &info("jk.B", "1", 'a'), NOW).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::BadRequest);
         let melee = import_request("jk.B", "1", 'a', Division::Melee);
         assert_eq!(
             import(&store, &melee, &info("jk.B", "1", 'a'), NOW)
@@ -1267,11 +1284,11 @@ mod tests {
         );
         assert_eq!(
             store.get_bot("jk.B").unwrap().unwrap().divisions,
-            Division::ALL.to_vec()
+            Division::LISTED.to_vec()
         );
         assert_eq!(
             store.get_version(1).unwrap().unwrap().divisions,
-            Division::ALL.to_vec()
+            Division::LISTED.to_vec()
         );
         assert_eq!(
             import(&store, &melee, &info("jk.B", "1", 'a'), NOW)
@@ -1316,7 +1333,7 @@ mod tests {
         );
         assert_eq!(
             store.get_version(2).unwrap().unwrap().divisions,
-            Division::ALL.to_vec()
+            Division::LISTED.to_vec()
         );
     }
 

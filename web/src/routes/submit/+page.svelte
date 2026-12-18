@@ -162,7 +162,10 @@
 						<label><input type="checkbox" bind:group={divisions} value={d.id} /> {d.label}</label>
 					{/each}
 				</p>
-				<p class="muted small">Teams and twin duel are not open yet.</p>
+				<p class="muted small">
+					A 1v1 bot is in Masked too, with the enemy's name hidden. Teams and twin duel are not
+					open yet.
+				</p>
 			</fieldset>
 
 			<p>

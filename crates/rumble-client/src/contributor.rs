@@ -401,7 +401,7 @@ fn total_memory_gib() -> Option<u64> {
 pub fn slot_cost(division: Division) -> usize {
     match division {
         Division::Melee => MELEE_SLOTS,
-        Division::OneVsOne => 1,
+        Division::OneVsOne | Division::Masked => 1,
     }
 }
 
@@ -885,7 +885,7 @@ impl Contributor {
             .offered
             .iter()
             .map(|d| match d {
-                Division::OneVsOne => MAX_BATCH_1V1,
+                Division::OneVsOne | Division::Masked => MAX_BATCH_1V1,
                 Division::Melee => MAX_BATCH_MELEE,
             })
             .max()
@@ -1779,9 +1779,16 @@ mod tests {
 
     #[test]
     fn melee_is_offered_with_five_slots() {
-        let both = Division::ALL.to_vec();
-        assert_eq!(offered_divisions(&both, 4), [Division::OneVsOne]);
-        assert_eq!(offered_divisions(&both, 5), both);
+        let all = Division::ALL.to_vec();
+        assert_eq!(
+            offered_divisions(&all, 4),
+            [Division::OneVsOne, Division::Masked]
+        );
+        assert_eq!(offered_divisions(&all, 5), all);
+        assert_eq!(
+            offered_divisions(&[Division::Masked], 1),
+            [Division::Masked]
+        );
         assert_eq!(offered_divisions(&[Division::Melee], 2), []);
         assert_eq!(offered_divisions(&[Division::Melee], 6), [Division::Melee]);
     }

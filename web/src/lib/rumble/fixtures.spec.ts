@@ -24,8 +24,16 @@ describe('fixtures', () => {
 			'melee-micro',
 			'melee-nano',
 			'teams',
-			'twinduel'
+			'twinduel',
+			'masked',
+			'masked-mini',
+			'masked-micro',
+			'masked-nano'
 		]);
+		// Masked ranks the bots of 1v1.
+		const bots = (id: string) => index.rumbles.find((r) => r.id === id)!.bots;
+		expect(bots('masked')).toBe(bots('1v1'));
+		expect(bots('masked-nano')).toBe(bots('1v1-nano'));
 	});
 
 	it('rank by APS, best first, with ranks 1..n', () => {

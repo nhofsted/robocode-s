@@ -3,6 +3,7 @@ import {
 	compareBy,
 	formatIn,
 	formatNumber,
+	inDivisionOrder,
 	nextPublish,
 	packageName,
 	rumbleName,
@@ -61,6 +62,14 @@ describe('formatting', () => {
 	it('names rumbles', () => {
 		expect(rumbleName({ division: '1v1', weightClass: 'mega' })).toBe('1v1');
 		expect(rumbleName({ division: 'melee', weightClass: 'micro' })).toBe('Micro Melee');
+		expect(rumbleName({ division: 'masked', weightClass: 'nano' })).toBe('Nano Masked');
+		const ids = inDivisionOrder([
+			{ id: '1v1', division: '1v1' as const },
+			{ id: 'melee', division: 'melee' as const },
+			{ id: 'masked', division: 'masked' as const },
+			{ id: 'masked-mini', division: 'masked' as const }
+		]).map((r) => r.id);
+		expect(ids).toEqual(['1v1', 'masked', 'masked-mini', 'melee']);
 	});
 
 	it('splits bot ids', () => {

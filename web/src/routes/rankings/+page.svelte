@@ -2,22 +2,22 @@
 	import { resolve } from '$app/paths';
 	import SampleNotice from '#lib/components/SampleNotice.svelte';
 	import UpdateTimes from '#lib/components/UpdateTimes.svelte';
-	import { CLASS_NAMES, DIVISION_NAMES, formatCount } from '#lib/rumble/format.ts';
+	import { CLASS_NAMES, DIVISION_NAMES, DIVISION_ORDER, formatCount } from '#lib/rumble/format.ts';
 	import type { Division, RumbleSummary } from '#lib/rumble/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const ORDER: Division[] = ['1v1', 'melee', 'teams', 'twinduel'];
 	const ABOUT: Record<Division, string> = {
 		'1v1': 'One on one, 800×600.',
+		masked: '1v1 with the enemy’s name hidden from the bots, 800×600.',
 		melee: 'Ten bots at once, 1000×1000.',
 		teams: 'Teams of five, 1200×1200.',
 		twinduel: 'Teams of two, 800×800.'
 	};
 
 	const groups = $derived(
-		ORDER.map((division) => ({
+		DIVISION_ORDER.map((division) => ({
 			division,
 			rumbles: data.index.rumbles.filter((r) => r.division === division)
 		})).filter((g) => g.rumbles.length > 0)

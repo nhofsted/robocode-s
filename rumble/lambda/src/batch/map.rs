@@ -58,7 +58,8 @@ pub fn run(batch: &Batch, config: &Config) -> Result<MapReport, String> {
         .map(|v| ((v.bot.as_str(), v.version.as_str()), v.vid))
         .collect();
 
-    for division in Division::ALL {
+    // Masked has no map (yet): the site shows 1v1's and melee's.
+    for division in Division::LISTED {
         let mut state = None;
         for id in RumbleId::of_division(division) {
             let rumble = id.to_string();
