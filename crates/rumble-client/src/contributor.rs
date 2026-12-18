@@ -1785,7 +1785,10 @@ mod tests {
             [Division::OneVsOne, Division::Masked]
         );
         assert_eq!(offered_divisions(&all, 5), all);
-        assert_eq!(offered_divisions(&[Division::Masked], 1), [Division::Masked]);
+        assert_eq!(
+            offered_divisions(&[Division::Masked], 1),
+            [Division::Masked]
+        );
         assert_eq!(offered_divisions(&[Division::Melee], 2), []);
         assert_eq!(offered_divisions(&[Division::Melee], 6), [Division::Melee]);
     }

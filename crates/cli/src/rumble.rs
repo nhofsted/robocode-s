@@ -425,8 +425,7 @@ impl ImportOptions {
             }
             return Ok(o);
         }
-        let division =
-            division.ok_or("admin import needs --division 1v1 or --division melee")?;
+        let division = division.ok_or("admin import needs --division 1v1 or --division melee")?;
         if !Division::LISTED.contains(&division) {
             return Err(format!(
                 "admin import: {division} takes its bots from {}",
