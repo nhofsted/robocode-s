@@ -24,7 +24,7 @@ The GUI has the same on its **Rumble** page: sign in, then switch Contribute on.
 
 ## How many battles at once
 
-`--parallel N` sets how many battles run at once. The default is half your cores, and one per 2 GiB of memory. A melee battle takes five of the slots. `--divisions 1v1,melee` chooses what to offer, and `--batches N` stops after N batches.
+`--parallel N` sets how many battles run at once. The default is half your cores, and one per 2 GiB of memory. A melee battle takes five of the slots. `--divisions 1v1,masked,melee` chooses what to offer (default all three), and `--batches N` stops after N batches.
 
 ## Sandboxes
 

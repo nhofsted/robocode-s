@@ -1779,9 +1779,13 @@ mod tests {
 
     #[test]
     fn melee_is_offered_with_five_slots() {
-        let both = Division::ALL.to_vec();
-        assert_eq!(offered_divisions(&both, 4), [Division::OneVsOne]);
-        assert_eq!(offered_divisions(&both, 5), both);
+        let all = Division::ALL.to_vec();
+        assert_eq!(
+            offered_divisions(&all, 4),
+            [Division::OneVsOne, Division::Masked]
+        );
+        assert_eq!(offered_divisions(&all, 5), all);
+        assert_eq!(offered_divisions(&[Division::Masked], 1), [Division::Masked]);
         assert_eq!(offered_divisions(&[Division::Melee], 2), []);
         assert_eq!(offered_divisions(&[Division::Melee], 6), [Division::Melee]);
     }

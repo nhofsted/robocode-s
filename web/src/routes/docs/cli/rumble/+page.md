@@ -28,7 +28,7 @@ The client for [the rumble](/docs/rumble): volunteers run its battles. You need 
 | Option | Meaning |
 |---|---|
 | `--parallel N` | Battles at once (default: half the cores, and one per 2 GiB of memory). A melee battle takes 5 of them. |
-| `--divisions LIST` | `1v1`, `melee` or `1v1,melee` (default both). Melee needs 5 parallel battles. |
+| `--divisions LIST` | Some of `1v1`, `masked` and `melee`, e.g. `1v1,masked` (default all). Melee needs 5 parallel battles. |
 | `--sandbox KIND` | `os`, `bwrap`, `docker`, `podman` or `none`; see [sandboxes](/docs/cli#sandboxes). |
 | `--unsandboxed` | Run robots as plain processes (`--sandbox none`). The rumble runs robots from anyone, so without this the client refuses to run without a sandbox. On macOS: Docker or Podman, or this. |
 | `--memory MB` | Heap per robot JVM (default 512). |

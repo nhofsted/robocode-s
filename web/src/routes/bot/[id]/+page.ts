@@ -1,10 +1,11 @@
 import { error } from '@sveltejs/kit';
 import { loadBot, loadIndex, loadRankings, loadRecordings } from '#lib/rumble/data.ts';
+import { inDivisionOrder } from '#lib/rumble/format.ts';
 import type { PageLoad } from './$types';
 
 export const load: PageLoad = async ({ fetch, params, url }) => {
 	const [bot, index] = await Promise.all([loadBot(fetch, params.id), loadIndex(fetch)]);
-	const joined = index.rumbles.filter((r) => r.id in bot.rumbles);
+	const joined = inDivisionOrder(index.rumbles.filter((r) => r.id in bot.rumbles));
 	if (joined.length === 0) error(404, `${params.id} is not ranked in any rumble.`);
 	const wanted = url.searchParams.get('rumble');
 	const summary = joined.find((r) => r.id === wanted) ?? joined[0];

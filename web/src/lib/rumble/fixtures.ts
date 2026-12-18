@@ -87,8 +87,13 @@ const DIVISIONS: { division: Division; classes: WeightClass[]; rounds: number; f
 	{ division: '1v1', classes: ['mega', 'mini', 'micro', 'nano'], rounds: 35, field: 800 },
 	{ division: 'melee', classes: ['mega', 'mini', 'micro', 'nano'], rounds: 35, field: 1000 },
 	{ division: 'teams', classes: ['mega'], rounds: 10, field: 1200 },
-	{ division: 'twinduel', classes: ['mega'], rounds: 75, field: 800 }
+	{ division: 'twinduel', classes: ['mega'], rounds: 75, field: 800 },
+	// Last, so the other rumbles' random numbers stay as they were.
+	{ division: 'masked', classes: ['mega', 'mini', 'micro', 'nano'], rounds: 35, field: 800 }
 ];
+
+/** The division whose bots a division ranks: Masked ranks 1v1's (rumble-backend.md §3). */
+const roster = (d: Division): Division => (d === 'masked' ? '1v1' : d);
 
 /** Bots up to this rank get recordings, as the backend's slots do (rumble-backend.md §12.5). */
 const RECORDED_TOP = 50;
@@ -144,7 +149,7 @@ export function createFixtures(options: FixtureOptions = {}): Fixtures {
 		for (const weightClass of d.classes) {
 			const id = weightClass === 'mega' ? d.division : `${d.division}-${weightClass}`;
 			const members = bots.filter(
-				(b) => b.divisions.includes(d.division) && fitsClass(b.weightClass, weightClass)
+				(b) => b.divisions.includes(roster(d.division)) && fitsClass(b.weightClass, weightClass)
 			);
 			rumbles.set(id, buildRumble(id, d.division, weightClass, d, members, seed, now));
 		}

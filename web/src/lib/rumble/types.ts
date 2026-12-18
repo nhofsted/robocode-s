@@ -8,7 +8,7 @@
 
 export const SCHEMA_VERSION = 1;
 
-export type Division = '1v1' | 'melee' | 'teams' | 'twinduel';
+export type Division = '1v1' | 'masked' | 'melee' | 'teams' | 'twinduel';
 
 /** Codesize classes as in classic RoboRumble; `mega` has no limit. */
 export type WeightClass = 'mega' | 'mini' | 'micro' | 'nano';
