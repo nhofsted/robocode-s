@@ -1199,7 +1199,7 @@ mod tests {
                 align(&mut y, &old);
                 y
             }
-            2..=4 => {
+            2..=6 => {
                 let mut y = warm_layout(previous, p, &placed, &d2).unwrap();
                 let oldy = y.clone();
                 let d_old = squared_distances(&oldy, m, 2);
@@ -1212,15 +1212,45 @@ mod tests {
                     })
                     .fold(0.0, f64::max)
                     / 2.0;
-                let mut moved = 0;
-                for k in 0..m {
-                    let stranded = if method == 4 {
+                let off: Vec<f64> = (0..m)
+                    .map(|k| {
                         let c: Vec<f64> = (0..2)
                             .map(|c| {
                                 near[k][..5].iter().map(|&j| oldy[2 * j + c]).sum::<f64>() / 5.0
                             })
                             .collect();
-                        (oldy[2 * k] - c[0]).hypot(oldy[2 * k + 1] - c[1]) > 0.25 * half
+                        (oldy[2 * k] - c[0]).hypot(oldy[2 * k + 1] - c[1])
+                    })
+                    .collect();
+                // Method 5: the worst ROBOCODES_MAP_FLOAT percent float.
+                let cutoff = if method == 5 {
+                    let pct: f64 = std::env::var("ROBOCODES_MAP_FLOAT")
+                        .unwrap()
+                        .parse()
+                        .unwrap();
+                    let mut sorted = off.clone();
+                    sorted.sort_by(|a, b| b.total_cmp(a));
+                    let count = ((m as f64) * pct / 100.0).ceil() as usize;
+                    sorted[count.max(1) - 1]
+                } else {
+                    0.25 * half
+                };
+                let mut moved = 0;
+                for k in 0..m {
+                    let stranded = if method == 6 {
+                        let c: Vec<f64> = (0..2)
+                            .map(|c| {
+                                near[k][..5].iter().map(|&j| oldy[2 * j + c]).sum::<f64>() / 5.0
+                            })
+                            .collect();
+                        let mut d: Vec<f64> = near[k][..5]
+                            .iter()
+                            .map(|&j| (oldy[2 * j] - c[0]).hypot(oldy[2 * j + 1] - c[1]))
+                            .collect();
+                        d.sort_by(f64::total_cmp);
+                        off[k] > 0.1 * half && off[k] > 3.0 * d[2]
+                    } else if method >= 4 {
+                        off[k] >= cutoff
                     } else {
                         !map_near[k].iter().any(|j| near[k].contains(j))
                     };
@@ -1284,7 +1314,7 @@ mod tests {
         let only: Option<usize> = std::env::var("ROBOCODES_MAP_METHOD")
             .ok()
             .map(|v| v.parse().unwrap());
-        for method in 0..5 {
+        for method in 0..7 {
             if only.is_some_and(|o| o != method) {
                 continue;
             }
@@ -1303,7 +1333,10 @@ mod tests {
                 "trust": [t1, t2],
             });
             std::fs::write(
-                format!("{out}/method{method}.json"),
+                format!(
+                    "{out}/method{method}{}.json",
+                    std::env::var("ROBOCODES_MAP_FLOAT").unwrap_or_default()
+                ),
                 serde_json::to_vec(&doc).unwrap(),
             )
             .unwrap();
