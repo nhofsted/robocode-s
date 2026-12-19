@@ -1043,4 +1043,270 @@ mod tests {
             std::fs::write(out, serde_json::to_vec(&b.map).unwrap()).unwrap();
         }
     }
+
+    fn read_matrix(path: &str) -> Pairings {
+        let bytes = std::fs::read(path).expect("matrix file");
+        let mut at = 0;
+        let mut take = |k: usize| {
+            let s = &bytes[at..at + k];
+            at += k;
+            s
+        };
+        let n = u32::from_le_bytes(take(4).try_into().unwrap()) as usize;
+        let ids: Vec<String> = (0..n)
+            .map(|_| {
+                let len = u16::from_le_bytes(take(2).try_into().unwrap()) as usize;
+                String::from_utf8(take(len).to_vec()).unwrap()
+            })
+            .collect();
+        let score = (0..n * n)
+            .map(|_| f64::from_le_bytes(take(8).try_into().unwrap()))
+            .collect();
+        let battles = (0..n * n)
+            .map(|_| u32::from_le_bytes(take(4).try_into().unwrap()))
+            .collect();
+        Pairings {
+            ids,
+            score,
+            battles,
+        }
+    }
+
+    /// About a day of new battles: one more battle on ~3% of the pairings (deterministic).
+    fn next_day(p: &Pairings) -> Pairings {
+        let n = p.ids.len();
+        let mut q = Pairings {
+            ids: p.ids.clone(),
+            score: p.score.clone(),
+            battles: p.battles.clone(),
+        };
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut rnd = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for i in 0..n {
+            for j in i + 1..n {
+                if p.battles[i * n + j] == 0 || rnd() >= 0.03 {
+                    continue;
+                }
+                // One battle: the mean plus noise (sd ~12 points), clipped.
+                let g = (0..12).map(|_| rnd()).sum::<f64>() - 6.0;
+                let x = (p.score[i * n + j] + 12.0 * g).clamp(0.0, 100.0);
+                let b = p.battles[i * n + j];
+                let s = (p.score[i * n + j] * b as f64 + x) / (b + 1) as f64;
+                q.score[i * n + j] = s;
+                q.score[j * n + i] = 100.0 - s;
+                q.battles[i * n + j] = b + 1;
+                q.battles[j * n + i] = b + 1;
+            }
+        }
+        q
+    }
+
+    /// Rotates (and if better, mirrors) and translates `y` onto the previous positions.
+    fn align(y: &mut [f64], old: &[Option<[f64; 2]>]) {
+        let m = old.len();
+        let known: Vec<usize> = (0..m).filter(|&k| old[k].is_some()).collect();
+        let len = known.len() as f64;
+        let ca = [0, 1].map(|c| known.iter().map(|&k| y[2 * k + c]).sum::<f64>() / len);
+        let cb = [0, 1].map(|c| known.iter().map(|&k| old[k].unwrap()[c]).sum::<f64>() / len);
+        let mut best = (f64::NEG_INFINITY, false, 0.0);
+        for mirror in [false, true] {
+            let (mut dot, mut cross) = (0.0, 0.0);
+            for &k in &known {
+                let ax = y[2 * k] - ca[0];
+                let ay = if mirror {
+                    -(y[2 * k + 1] - ca[1])
+                } else {
+                    y[2 * k + 1] - ca[1]
+                };
+                let b = old[k].unwrap();
+                let (bx, by) = (b[0] - cb[0], b[1] - cb[1]);
+                dot += ax * bx + ay * by;
+                cross += ax * by - ay * bx;
+            }
+            let mag = dot.hypot(cross);
+            if mag > best.0 {
+                best = (mag, mirror, cross.atan2(dot));
+            }
+        }
+        let (_, mirror, theta) = best;
+        let (c, s) = (theta.cos(), theta.sin());
+        for k in 0..m {
+            let ax = y[2 * k] - ca[0];
+            let ay = if mirror {
+                -(y[2 * k + 1] - ca[1])
+            } else {
+                y[2 * k + 1] - ca[1]
+            };
+            y[2 * k] = c * ax - s * ay + cb[0];
+            y[2 * k + 1] = s * ax + c * ay + cb[1];
+        }
+    }
+
+    /// One night's layout by `method` (0 current, 1 fresh + aligned, 2 neighbours' mean +
+    /// full schedule, 3 current with stranded bots re-placed). Returns the run's state
+    /// (xy filled), the placed indices, the style distances and the raw layout.
+    fn night(
+        p: &Pairings,
+        previous: &MapState,
+        method: usize,
+    ) -> (
+        MapState,
+        Vec<usize>,
+        Vec<f64>,
+        Vec<f64>,
+        f64,
+        std::time::Duration,
+    ) {
+        let t = std::time::Instant::now();
+        let n = p.ids.len();
+        let (s, u, _) = fit(p, Some(previous));
+        let need = ((n.saturating_sub(1)) as f64 * MIN_PAIRING_SHARE).ceil() as usize;
+        let placed: Vec<usize> = (0..n)
+            .filter(|&i| (0..n).filter(|&j| p.battles[i * n + j] > 0).count() >= need)
+            .collect();
+        let z = profiles(&u, n);
+        let m = placed.len();
+        let dim = 2 * RANK;
+        let zp: Vec<f64> = placed
+            .iter()
+            .flat_map(|&i| z[i * dim..(i + 1) * dim].iter().copied())
+            .collect();
+        let d2 = squared_distances(&zp, m, dim);
+        let perplexity = PERPLEXITY.min((m - 1) as f64 / 3.0);
+        let old: Vec<Option<[f64; 2]>> = placed
+            .iter()
+            .map(|&i| previous.bots.get(&p.ids[i]).and_then(|b| b.xy))
+            .collect();
+        let near = nearest(&d2, m, NEIGHBOURS);
+        let y = match method {
+            0 => {
+                tsne(
+                    &d2,
+                    m,
+                    warm_layout(previous, p, &placed, &d2).unwrap(),
+                    perplexity,
+                    true,
+                )
+                .0
+            }
+            1 => {
+                let (mut y, _) = tsne(&d2, m, pca_layout(&zp, m, dim), perplexity, false);
+                align(&mut y, &old);
+                y
+            }
+            2..=4 => {
+                let mut y = warm_layout(previous, p, &placed, &d2).unwrap();
+                let oldy = y.clone();
+                let d_old = squared_distances(&oldy, m, 2);
+                let map_near = nearest(&d_old, m, NEIGHBOURS);
+                let half = (0..2)
+                    .map(|c| {
+                        let v = (0..m).map(|k| oldy[2 * k + c]);
+                        v.clone().fold(f64::NEG_INFINITY, f64::max)
+                            - v.fold(f64::INFINITY, f64::min)
+                    })
+                    .fold(0.0, f64::max)
+                    / 2.0;
+                let mut moved = 0;
+                for k in 0..m {
+                    let stranded = if method == 4 {
+                        let c: Vec<f64> = (0..2)
+                            .map(|c| {
+                                near[k][..5].iter().map(|&j| oldy[2 * j + c]).sum::<f64>() / 5.0
+                            })
+                            .collect();
+                        (oldy[2 * k] - c[0]).hypot(oldy[2 * k + 1] - c[1]) > 0.25 * half
+                    } else {
+                        !map_near[k].iter().any(|j| near[k].contains(j))
+                    };
+                    if method == 2 || stranded {
+                        let take = if method == 2 { 5 } else { 3 };
+                        for c in 0..2 {
+                            y[2 * k + c] = near[k][..take]
+                                .iter()
+                                .map(|&j| oldy[2 * j + c])
+                                .sum::<f64>()
+                                / take as f64
+                                + 1e-3 * ((k * (c + 2)) as f64 * 0.618_034).fract();
+                        }
+                        moved += 1;
+                    }
+                }
+                if method >= 3 {
+                    println!("  re-placed {moved} stranded bots");
+                }
+                tsne(&d2, m, y, perplexity, method >= 3).0
+            }
+            _ => unreachable!(),
+        };
+        let trust = trustworthiness(&d2, &squared_distances(&y, m, 2), m, NEIGHBOURS);
+        let elapsed = t.elapsed();
+        let mut state = MapState {
+            rank: RANK,
+            bots: BTreeMap::new(),
+        };
+        for i in 0..n {
+            state.bots.insert(
+                p.ids[i].clone(),
+                StateBot {
+                    s: s[i],
+                    u: u[i * dim..(i + 1) * dim].to_vec(),
+                    xy: None,
+                },
+            );
+        }
+        for (k, &i) in placed.iter().enumerate() {
+            state.bots.get_mut(&p.ids[i]).unwrap().xy = Some([y[2 * k], y[2 * k + 1]]);
+        }
+        (state, placed, d2, y, trust, elapsed)
+    }
+
+    /// Compares layout methods on a real rumble: `ROBOCODES_MAP_MATRIX=<file>` (as in
+    /// [`real`]), `ROBOCODES_MAP_PREVIOUS=<state json>`, `ROBOCODES_MAP_OUT=<dir>`.
+    #[test]
+    #[ignore]
+    fn compare_layouts() {
+        let (Ok(matrix), Ok(prev), Ok(out)) = (
+            std::env::var("ROBOCODES_MAP_MATRIX"),
+            std::env::var("ROBOCODES_MAP_PREVIOUS"),
+            std::env::var("ROBOCODES_MAP_OUT"),
+        ) else {
+            return;
+        };
+        let p = read_matrix(&matrix);
+        let q = next_day(&p);
+        let previous: MapState = serde_json::from_slice(&std::fs::read(prev).unwrap()).unwrap();
+        let only: Option<usize> = std::env::var("ROBOCODES_MAP_METHOD")
+            .ok()
+            .map(|v| v.parse().unwrap());
+        for method in 0..5 {
+            if only.is_some_and(|o| o != method) {
+                continue;
+            }
+            let (s1, placed, d2, y1, t1, e1) = night(&p, &previous, method);
+            println!("method {method}: day 1 trust {t1:.4} in {e1:?}");
+            let (_, _, _, y2, t2, e2) = night(&q, &s1, method);
+            println!("method {method}: day 2 trust {t2:.4} in {e2:?}");
+            let m = placed.len();
+            let near = nearest(&d2, m, NEIGHBOURS);
+            let ids: Vec<&String> = placed.iter().map(|&i| &p.ids[i]).collect();
+            let doc = serde_json::json!({
+                "ids": ids,
+                "near": near,
+                "day1": normalized(&y1, m),
+                "day2": normalized(&y2, m),
+                "trust": [t1, t2],
+            });
+            std::fs::write(
+                format!("{out}/method{method}.json"),
+                serde_json::to_vec(&doc).unwrap(),
+            )
+            .unwrap();
+        }
+    }
 }
