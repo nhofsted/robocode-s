@@ -33,3 +33,22 @@ A daily `map` batch (03:55 UTC, after the first publish) writes `data/v1/map/<ru
 - The rank (8) and penalty are fixed constants, chosen once on the data above; more planes predict a little better at more cost. Re-run the cross-validation when the matrix has filled.
 - Not in the model: survival, behaviour (movement, guns: the recordings could give per-bot behaviour features later) and code ancestry (shared classes in the jars). Each would be a different map, not a better one of this.
 - About 20–80 s of a 900 s Lambda per day on a cold start of all rumbles, a few seconds warm; one more state file per rumble (`state/e<E>/map/<rumble>.json`, about 0.5 MB for 1v1).
+
+## Amendment (2026-12-19): stuck bots float
+
+The owner noticed KurtBot sitting far from its listed nearest bots. A warm start keeps every bot's position, and t-SNE without early exaggeration only moves bots locally, so a bot whose style changed (KurtBot 0.3, a rewrite, replaced 0.2 on 2026-12-01 under the same id) stayed where its old version was. On the 1v1 map of 2026-12-19, KurtBot sat 0.74 (in the published −1..1 units) from the centre of its 5 nearest bots, PineappleBot (1.3 → 1.6 on 2026-12-14) 1.21 and DumDum 0.30. The median bot sits 0.03 away.
+
+Compared on the prod pairings and the prod map model of 2026-12-18, with a second night that adds about a day of simulated battles (branch `worktree-map-layout-compare`, test `map::tests::compare_layouts`):
+
+| Start | Trustworthiness | Bots > 0.3 off | Second-night move, median / 90% / 99% |
+|---|---|---|---|
+| Previous layout (as before) | 0.971 | 33 | 0.014 / 0.023 / 0.056 |
+| Fresh layout every night, rotated/mirrored onto the previous | 0.976 | 30 | 0.041 / 0.201 / 0.364 |
+| Every bot at its neighbours' mean, full schedule | 0.974 | 20 | 0.047 / 0.113 / 0.279 |
+| Worst 1% / 5% of bots re-placed every night | 0.972 / 0.970 | 22 / 12 | 99%: 0.081 / 0.395 |
+| Stuck bots float (adopted, at 3× spread) | 0.974 | 26 | 0.009 / 0.018 / 0.056 |
+
+A fresh layout fixes every stuck bot but rearranges whole groups from night to night. Re-placing a fixed share keeps re-placing bots whose true neighbours are scattered (they have no good place), so they jump every night. Letting the stuck bots' neighbours float as well gains nothing: a floated bot lands among its neighbours as well as in a fresh layout, and they stay where they are.
+
+**Decision.** On a warm start, a bot floats (starts at the mean of its three nearest bots, as a new bot does) when it is further from the centre of its 5 nearest bots than 0.1 of the previous layout's half-width and than 4 times their spread (their median distance from that centre). The spread test keeps bots with scattered neighbours where they are. 4 rather than 3: in a small synthetic rumble a bot at 3.1 floated and reshuffled the map, while the stuck bots above stand at 7 (KurtBot), 24 (DumDum) and 51 (PineappleBot). With the prod data: 4 bots floated on the first night, 0 on the next, trustworthiness 0.973; KurtBot ends 0.10 off, PineappleBot 0.02, DumDum 0.02. The batch report lists `floated` per rumble.
+

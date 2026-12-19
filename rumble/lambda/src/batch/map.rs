@@ -42,6 +42,9 @@ pub struct MapLine {
     pub trustworthiness: f64,
     /// Optimiser iterations: the fit and the layout.
     pub iterations: (usize, usize),
+    /// Bots restarted at their neighbours (stuck away from them in the previous layout).
+    #[serde(default)]
+    pub floated: usize,
     pub millis: u64,
 }
 
@@ -103,6 +106,7 @@ pub fn run(batch: &Batch, config: &Config) -> Result<MapReport, String> {
                         bots: run.map.bots.len(),
                         trustworthiness: run.map.trustworthiness,
                         iterations: run.iterations,
+                        floated: run.floated,
                         millis: batch.now_ms() - began,
                     });
                 }
