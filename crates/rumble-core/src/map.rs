@@ -21,7 +21,9 @@
 //! does not depend on the layout.
 //!
 //! **Layout.** Exact t-SNE of the style profiles (perplexity [`PERPLEXITY`]), started from the
-//! previous run's layout so that the map moves little from day to day. The layout keeps
+//! previous run's layout so that the map moves little from day to day. A bot stuck away from
+//! a tight group of its true neighbours (a new version that plays differently, say) floats:
+//! it starts at that group instead, since a warm start only moves bots locally. The layout keeps
 //! neighbourhoods, not distances between groups; the file therefore also lists every bot's
 //! nearest neighbours by style distance, and the share of map neighbours that are true
 //! neighbours (trustworthiness).
@@ -47,6 +49,15 @@ pub const POINTS_PER_LOGIT: f64 = 25.0;
 pub const MIN_PAIRING_SHARE: f64 = 0.25;
 /// Rumbles with fewer bots than this on the map get no map.
 pub const MIN_BOTS: usize = 20;
+
+/// A bot floats (restarts at its nearest neighbours) when it is further than this share of the
+/// previous layout's half-width from the centre of its [`FLOAT_NEIGHBOURS`] nearest...
+pub const FLOAT_MIN: f64 = 0.1;
+/// ...and further than this many times their spread (their median distance from that centre):
+/// only bots with a clear place elsewhere move, not bots whose neighbours are scattered.
+pub const FLOAT_SPREAD: f64 = 4.0;
+/// The true nearest neighbours whose centre a placed bot is checked against.
+pub const FLOAT_NEIGHBOURS: usize = 5;
 
 /// Iteration limits: a cold start (no previous model) and a warm one.
 const FIT_ITERATIONS: (usize, usize) = (400, 150);
@@ -116,6 +127,8 @@ pub struct MapRun {
     pub state: MapState,
     /// Optimiser iterations (fit, layout), for the logs.
     pub iterations: (usize, usize),
+    /// Bots that floated: restarted at their neighbours instead of their previous position.
+    pub floated: usize,
 }
 
 /// `data/v1/map/<rumble>.json`.
@@ -191,16 +204,22 @@ pub fn compute(
         .flat_map(|&i| z[i * dim..(i + 1) * dim].iter().copied())
         .collect();
     let d2 = squared_distances(&zp, m, dim);
+    let near = nearest(&d2, m, NEIGHBOURS);
 
-    // Layout: previous positions, new bots at their known neighbours' mean.
+    // Layout: previous positions, new bots at their known neighbours' mean, stuck bots floated.
     let start = previous.and_then(|p| warm_layout(p, pairings, &placed, &d2));
     let warm = start.is_some();
-    let start = start.unwrap_or_else(|| pca_layout(&zp, m, dim));
+    let (start, floated) = match start {
+        Some(mut y) => {
+            let floated = float_stuck(&mut y, &near);
+            (y, floated)
+        }
+        None => (pca_layout(&zp, m, dim), 0),
+    };
     let perplexity = PERPLEXITY.min((m - 1) as f64 / 3.0);
     let (y, tsne_iterations) = tsne(&d2, m, start, perplexity, warm);
 
     let trust = trustworthiness(&d2, &squared_distances(&y, m, 2), m, NEIGHBOURS);
-    let near = nearest(&d2, m, NEIGHBOURS);
     let xy = normalized(&y, m);
 
     let mut state = MapState {
@@ -245,6 +264,7 @@ pub fn compute(
         },
         state,
         iterations: (fit_iterations, tsne_iterations),
+        floated,
     })
 }
 
@@ -688,6 +708,48 @@ fn warm_layout(
     Some(y)
 }
 
+/// Moves each bot of a warm start that is stuck away from its true neighbours to the mean of
+/// its three nearest: far from the centre of its [`FLOAT_NEIGHBOURS`] nearest ([`FLOAT_MIN`] of
+/// the half-width) and far compared with their spread ([`FLOAT_SPREAD`]). A warm start runs no
+/// early exaggeration, so such a bot could not get through the bots around it on its own.
+/// Returns how many moved.
+fn float_stuck(y: &mut [f64], near: &[Vec<usize>]) -> usize {
+    let m = near.len();
+    let old = y.to_vec();
+    let half = (0..2)
+        .map(|c| {
+            let v = (0..m).map(|k| old[2 * k + c]);
+            v.clone().fold(f64::NEG_INFINITY, f64::max) - v.fold(f64::INFINITY, f64::min)
+        })
+        .fold(0.0, f64::max)
+        / 2.0;
+    let mut floated = 0;
+    for k in 0..m {
+        let group = &near[k][..FLOAT_NEIGHBOURS.min(near[k].len())];
+        if group.is_empty() {
+            continue;
+        }
+        let len = group.len() as f64;
+        let centre = [0, 1].map(|c| group.iter().map(|&j| old[2 * j + c]).sum::<f64>() / len);
+        let dist = |j: usize| (old[2 * j] - centre[0]).hypot(old[2 * j + 1] - centre[1]);
+        let mut spread: Vec<f64> = group.iter().map(|&j| dist(j)).collect();
+        spread.sort_by(f64::total_cmp);
+        let spread = spread[spread.len() / 2];
+        let off = dist(k);
+        if off > FLOAT_MIN * half && off > FLOAT_SPREAD * spread {
+            let three = &near[k][..3.min(near[k].len())];
+            for c in 0..2 {
+                y[2 * k + c] = three.iter().map(|&j| old[2 * j + c]).sum::<f64>()
+                    / three.len() as f64
+                    // Apart from its neighbours, deterministically.
+                    + 1e-3 * ((k * (c + 2)) as f64 * 0.618_034).fract();
+            }
+            floated += 1;
+        }
+    }
+    floated
+}
+
 /// Exact t-SNE (van der Maaten & Hinton 2008) from squared distances, with the usual gains
 /// and momentum. A cold start runs early exaggeration first; a warm start does not.
 fn tsne(d2: &[f64], m: usize, mut y: Vec<f64>, perplexity: f64, warm: bool) -> (Vec<f64>, usize) {
@@ -957,6 +1019,34 @@ mod tests {
             let moved = ((x0 - x1).powi(2) + (y0 - y1).powi(2)).sqrt();
             assert!(moved < 0.25, "style {style} moved {moved}");
         }
+    }
+
+    #[test]
+    fn stuck_bots_float_back_to_their_style() {
+        let p = synthetic(60, 1.5);
+        let a = compute(&p, None, "1v1", "t", 1).expect("a map");
+        // Undisturbed, nothing floats.
+        let b = compute(&p, Some(&a.state), "1v1", "t", 1).expect("a map");
+        assert_eq!(b.floated, 0);
+        // Put a style-0 bot in the middle of style 1 (as a new version that plays differently).
+        let mut state = a.state.clone();
+        let style1: Vec<[f64; 2]> = (0..60)
+            .filter(|i| i % 3 == 1)
+            .map(|i| state.bots[&p.ids[i]].xy.unwrap())
+            .collect();
+        let centre = [0, 1].map(|c| style1.iter().map(|q| q[c]).sum::<f64>() / style1.len() as f64);
+        state.bots.get_mut(&p.ids[0]).unwrap().xy = Some(centre);
+        let c = compute(&p, Some(&state), "1v1", "t", 1).expect("a map");
+        assert!(c.floated >= 1, "floated {}", c.floated);
+        // Back among its own style: most of its map neighbours are style 0.
+        let me = &c.map.bots[0];
+        let mut by_map: Vec<usize> = (1..c.map.bots.len()).collect();
+        by_map.sort_by(|&i, &j| {
+            let d = |k: usize| (c.map.bots[k].x - me.x).hypot(c.map.bots[k].y - me.y);
+            d(i).total_cmp(&d(j))
+        });
+        let same = by_map.iter().take(5).filter(|&&k| k % 3 == 0).count();
+        assert!(same >= 4, "{same} of 5 map neighbours share its style");
     }
 
     #[test]
