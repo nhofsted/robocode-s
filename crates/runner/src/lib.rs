@@ -537,7 +537,11 @@ mod tests {
         };
         let args = jvm_args(&host, &launch);
         assert!(args.contains(&STRICT_MATH_FLAGS[1].to_string()));
-        for flag in NEUTRAL_FLAGS.iter().chain(&DETERMINISTIC_FLAGS).chain(&UNSAFE_ACCESS_FLAGS) {
+        for flag in NEUTRAL_FLAGS
+            .iter()
+            .chain(&DETERMINISTIC_FLAGS)
+            .chain(&UNSAFE_ACCESS_FLAGS)
+        {
             assert!(args.contains(&flag.to_string()), "{flag}");
         }
         assert!(args.contains(&"-Xms256m".to_string()) && args.contains(&"-Xmx256m".to_string()));
