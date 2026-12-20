@@ -92,6 +92,7 @@ impl Setup {
             gun_cooling_rate: self.rules.gun_cooling_rate,
             inactivity_time: self.rules.inactivity_time,
             hide_enemy_names: self.rules.hide_enemy_names,
+            pseudonyms: self.rules.pseudonyms,
             sentry_border_size: self.rules.sentry_border,
         }
     }
@@ -104,6 +105,7 @@ impl Setup {
             gun_cooling_rate: r.gun_cooling_rate,
             inactivity_time: r.inactivity_time,
             hide_enemy_names: r.hide_enemy_names,
+            pseudonyms: r.pseudonyms,
             sentry_border: r.sentry_border_size,
         };
         if !file.robots.is_empty() {
@@ -1639,6 +1641,7 @@ mod tests {
         let mut setup = Setup::new(&Settings::default());
         setup.robots = vec!["sample.Fire".into(), "sample.Fire".into()];
         setup.rules.hide_enemy_names = true;
+        setup.rules.pseudonyms = true;
         setup.rounds = 7;
         let file = battle_file::BattleFile {
             rules: setup.battle_rules(),

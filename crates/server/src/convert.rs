@@ -30,6 +30,7 @@ pub fn rules(rules: &engine::BattleRules, deterministic: bool) -> v1::BattleRule
         hide_enemy_names: rules.hide_enemy_names,
         sentry_border_size: rules.sentry_border_size,
         deterministic,
+        pseudonyms: rules.pseudonyms,
     }
 }
 
@@ -42,6 +43,7 @@ pub fn rules_in(r: &v1::BattleRules) -> engine::BattleRules {
         gun_cooling_rate: r.gun_cooling_rate.unwrap_or(0.1),
         inactivity_time: r.inactivity_time,
         hide_enemy_names: r.hide_enemy_names,
+        pseudonyms: r.pseudonyms,
         sentry_border_size: r.sentry_border_size,
     }
 }
@@ -348,6 +350,7 @@ mod tests {
             gun_cooling_rate: 0.07,
             inactivity_time: 900,
             hide_enemy_names: true,
+            pseudonyms: true,
             sentry_border_size: 120,
         };
         for deterministic in [false, true] {

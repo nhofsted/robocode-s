@@ -909,6 +909,8 @@ impl Contributor {
             slots: self.slots as u32,
             // Battles with `twice` run twice (`Runner::run_with`, §11.3).
             twice: true,
+            // `engine_rules` passes `Rules::pseudonyms` on (ADR 0034).
+            pseudonyms: true,
         };
         match self.api.work(&query) {
             Ok(crate::http::Work::Wait(after)) => Fetched::Retry {

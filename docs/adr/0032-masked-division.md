@@ -11,7 +11,7 @@ Classic has the rule for it: `hideEnemyNames`. The engine follows classic there.
 
 ## Decision
 
-A third division, **Masked** (`masked`): 1v1's battles (35 rounds, 800×600, two bots) with `hideEnemyNames` on, its own pairings, plan and rankings (`masked`, `masked-mini`, `masked-micro`, `masked-nano`). Name chosen by the owner, shown between 1v1 and Melee.
+A third division, **Masked** (`masked`): 1v1's battles (35 rounds, 800×600, two bots) with `hideEnemyNames` on (as pseudonyms since ADR 0034), its own pairings, plan and rankings (`masked`, `masked-mini`, `masked-micro`, `masked-nano`). Name chosen by the owner, shown between 1v1 and Melee.
 
 - **Members are 1v1's.** A version's divisions (`dv`) stay the listed ones (`Division::LISTED`: the RoboWiki lists, submissions, imports); Masked takes 1v1's active versions (`Division::roster`, `Division::member`). Submissions and imports refuse `masked`; the daily sync reads only the listed divisions' lists.
 - **Probation runs in 1v1 only.** A version is planned in Masked once 1v1's probation made it active. Masked's failures don't change a version's state (transitions read the divisions in `dv`): a crash with hidden names shouldn't knock a bot out of 1v1, and a robot's own exception is a loss, not a failure.
