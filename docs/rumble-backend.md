@@ -53,6 +53,7 @@ All tunables are one struct, `rumble_core::Config`, with the defaults below in c
 |---|---|---|
 | `engineVersion` | `ENGINE_VERSION` of the Lambda build | The engine version being ranked and handed out. Changing it starts the new version's pairings (§10.6). |
 | `minClient` | `"0.2.0"` | Oldest client release accepted (semver; `X-Rumble-Client`). |
+| `clientJava` | `[["0.2.11", 25]]` | `[release, java]` rows: clients from `release` on run robots on Java `java`; older ones, or without a readable `X-Rumble-Client`, on Java 21. `GET work` serves a client only versions whose `jv` it has (ADR 0033). |
 | `paused` | `false` | Work requests get 204 (results are still accepted). |
 | `divisions.1v1` | rounds 35, field 800×600, robots 2, share 0.7 | Battle rules per division; `gunCoolingRate` 0.1, `inactivityTime` 450, `sentryBorder` 100, `hideEnemyNames` and `pseudonyms` false but in Masked. |
 | `divisions.melee` | rounds 35, field 1000×1000, robots 10, share 0.3 | |
@@ -358,7 +359,7 @@ Table `rumble` (prod) / `rumble-dev`: partition key `pk` (S), sort key `sk` (S),
 | Token index | `U#<uid>` | `T#<first 12 hex of hash>` | `h` (full hash), `k`, `lbl`, `cr` | sessions: expiry |
 | Counter | `CTR` | `vid` | `n` (N) | - |
 | Bot | `BOT#<bot id>` | `M` | `au` (author name), `uid` (owner, if claimed), `hp`, `ds` (description), `dv` (SS divisions), `vs` (L of vids, newest first), `cur` (current ranked vid), `st` (`active`/`retired`/`removed`/`delisted`, §16.5), `cr`, `src` (`import`/`submit`) | - |
-| Version | `REG` | `V#<vid36>` | `bot`, `ver`, `sha`, `sz`, `cs` (codesize or absent), `wc` (`mega`/`mini`/`micro`/`nano`), `dv` (SS), `st` (`probation`/`active`/`failed`/`retired`/`removed`/`delisted`), `pb` (probation battles), `pf` (probation failures), `cls` (main class), `cr`, `ret` (retired at), `url` (source URL), `col` (JSON `BotColors`, the robot's confirmed colours, §11.3; absent until then), `rd` (release date, **ms** since the epoch, §16.5-§16.6; absent where unknown), `nd` (reason the robot's battles aren't reproducible, absent for a deterministic one, §11.5), `ndn` (N, three-way disagreements the version was in, §11.5), `llm` (`none`/`assisted`/`generated`, the jar's `robot.llm`; absent where it declares none), `llmm` (the jar's `robot.llm.model`, absent where none) | - |
+| Version | `REG` | `V#<vid36>` | `bot`, `ver`, `sha`, `sz`, `cs` (codesize or absent), `wc` (`mega`/`mini`/`micro`/`nano`), `dv` (SS), `st` (`probation`/`active`/`failed`/`retired`/`removed`/`delisted`), `pb` (probation battles), `pf` (probation failures), `cls` (main class), `cr`, `ret` (retired at), `url` (source URL), `col` (JSON `BotColors`, the robot's confirmed colours, §11.3; absent until then), `rd` (release date, **ms** since the epoch, §16.5-§16.6; absent where unknown), `nd` (reason the robot's battles aren't reproducible, absent for a deterministic one, §11.5), `ndn` (N, three-way disagreements the version was in, §11.5), `llm` (`none`/`assisted`/`generated`, the jar's `robot.llm`; absent where it declares none), `llmm` (the jar's `robot.llm.model`, absent where none), `jv` (N, the Java its classes need: highest class major − 44, ADR 0033; absent for versions registered before 2026-12-20, which need 21 at most) | - |
 | Batch marker | `B#<batchId>` | `B` | `uid`, `acc` (accepted indices, binary), `rej` (JSON of rejections), `slots` (SS of claimed slot ids) | `exp` + 7 days |
 | Result log | `R#<E>#<YYYYMMDDHH>` (post time, UTC) | `<post ms>#<batchId>` | `uid`, `recs` (B: concatenated records), `nb` (N battles), `held` (BOOL, quarantined user) | 400 days |
 | Verification | `V#<E>` | `<created ms>#<id>` | `div`, `seed`, `bots` (L of vids), `rounds`, `runs` (L of `{uid, h, rec, held, col}`; `col` the JSON of the colours each robot set as reported, absent when none were), `uids` (SS), `stage` (1, 2), `cl` (claimant uid), `cu` (claim until), `kind` (`check`/`probation`/`recheck`) | 30 days |
@@ -479,10 +480,11 @@ V(A,B)    = gain(n) · close · mean_{r ∈ R(A,B)} ½ (contested_A,r · coverag
  "overflowPairs": [[vidA, vidB, quota], ...], "overflowAnchors": [[vid, quota], ...],
  "top": [vid, ...],
  "slotPairs": [[vidLo, vidHi], ...],
- "probation": [vid, ...]}
+ "probation": [vid, ...],
+ "java": [[vid, java], ...]}
 ```
 
-`top` holds the versions ranked in the top `slots.top` of any rumble of the division in the latest `publish` (from its snapshot), for slot eligibility (§12.5). `slotPairs` (additive; absent or empty in older plans and in melee) holds the 1v1 matchups that get slots besides those with a `top` bot, lower vid first, sorted: `plan` reads them from `state/e<E>/1v1/slot-pairs.json` (`{"pairs": [[lo, hi], ...]}`), which `publish` writes from the general 1v1 rumble's metrics (`rumble_core::slots::slot_pairs`, §12.5), so they are as old as the last publish. `overflowPairs` (1v1) and `overflowAnchors` (melee) are additive too: absent in older plans, whose samplers go straight to the original quotas. The `api` Lambda reloads the plan when its S3 ETag changes (checked at most every 60 s with a conditional GET).
+`top` holds the versions ranked in the top `slots.top` of any rumble of the division in the latest `publish` (from its snapshot), for slot eligibility (§12.5). `slotPairs` (additive; absent or empty in older plans and in melee) holds the 1v1 matchups that get slots besides those with a `top` bot, lower vid first, sorted: `plan` reads them from `state/e<E>/1v1/slot-pairs.json` (`{"pairs": [[lo, hi], ...]}`), which `publish` writes from the general 1v1 rumble's metrics (`rumble_core::slots::slot_pairs`, §12.5), so they are as old as the last publish. `java` (additive, absent when empty) lists the versions of `bots` that need a Java above 21 with that Java, sorted by vid; `GET work` doesn't serve their battles to clients on an older Java (`clientJava`, ADR 0033). `overflowPairs` (1v1) and `overflowAnchors` (melee) are additive too: absent in older plans, whose samplers go straight to the original quotas. The `api` Lambda reloads the plan when its S3 ETag changes (checked at most every 60 s with a conditional GET).
 
 ### 10.6 A new engine version
 

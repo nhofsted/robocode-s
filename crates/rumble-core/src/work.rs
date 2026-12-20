@@ -29,6 +29,8 @@ pub struct DivisionPlan {
     melee: MeleeSampler,
     /// vid → index in `plan.bots`.
     bots: HashMap<u32, usize>,
+    /// vid → the Java it needs, for versions that need more than the base (`plan.java`).
+    java: HashMap<u32, u16>,
 }
 
 impl DivisionPlan {
@@ -46,6 +48,7 @@ impl DivisionPlan {
             pairs: plan.pair_sampler(),
             melee: plan.melee_sampler(),
             bots,
+            java: plan.java.iter().copied().collect(),
             plan,
         }
     }
@@ -66,6 +69,14 @@ impl DivisionPlan {
     /// Whether the pairing (lower vid, higher vid) is one of the plan's `slotPairs`.
     pub fn is_slot_pair(&self, lo: u32, hi: u32) -> bool {
         self.plan.slot_pairs.binary_search(&(lo, hi)).is_ok()
+    }
+
+    /// The Java a version of the plan needs (the base for those not in `plan.java`).
+    pub fn java(&self, vid: u32) -> u16 {
+        self.java
+            .get(&vid)
+            .copied()
+            .unwrap_or(crate::config::BASE_CLIENT_JAVA)
     }
 
     /// A bot of the plan as a work item.
@@ -175,6 +186,7 @@ impl WorkServer {
         keys: &Keys,
         user: &User,
         query: &WorkQuery,
+        client_java: u16,
         now_ms: u64,
         random: &[u8; 32],
     ) -> Result<Option<WorkResponse>, ApiError> {
@@ -241,6 +253,12 @@ impl WorkServer {
                     .insert(division, now + QUEUE_EMPTY_SECONDS);
             }
             for item in items {
+                // A version that needs a newer Java than the client runs (ADR 0033): the
+                // item goes back to the queue for a client that has it.
+                if self.needs_java(store, division, &item.bots)? > client_java {
+                    verify::release_claim(store, engine, &item.sort, &user.uid)?;
+                    continue;
+                }
                 let bots = match self.bots_of(store, division, &item.bots)? {
                     Some(bots) => bots,
                     None => {
@@ -273,6 +291,9 @@ impl WorkServer {
             .plans
             .get_mut(&division)
             .expect("offered divisions have plans");
+        // Draws with a version the client's Java can't run are drawn again, a bounded number
+        // of times (ADR 0033).
+        let mut redraws = 8 * wanted;
         while battles.len() < wanted {
             let mut vids = match division {
                 Division::OneVsOne | Division::Masked => {
@@ -289,6 +310,13 @@ impl WorkServer {
             };
             if vids.len() < 2 {
                 break;
+            }
+            if vids.iter().any(|&vid| plan.java(vid) > client_java) {
+                if redraws == 0 {
+                    break;
+                }
+                redraws -= 1;
+                continue;
             }
             // 4. Robot order: shuffled; seeds: 64 random bits.
             shuffle(&mut vids, &mut random);
@@ -352,6 +380,27 @@ impl WorkServer {
         }))
     }
 
+    /// The highest Java a verification item's versions need: from the plan, else the store
+    /// (the base for versions registered before `java` was recorded, or gone).
+    fn needs_java<S: Store + ?Sized>(
+        &self,
+        store: &S,
+        division: Division,
+        vids: &[u32],
+    ) -> StoreResult<u16> {
+        let base = crate::config::BASE_CLIENT_JAVA;
+        let plan = self.plans.get(&division);
+        let mut needed = base;
+        for &vid in vids {
+            let java = match plan.filter(|p| p.bot(vid).is_some()) {
+                Some(p) => p.java(vid),
+                None => store.get_version(vid)?.and_then(|v| v.java).unwrap_or(base),
+            };
+            needed = needed.max(java);
+        }
+        Ok(needed)
+    }
+
     /// The work items of a verification item's versions: from the plan, else the store.
     fn bots_of<S: Store + ?Sized>(
         &self,
@@ -405,6 +454,7 @@ mod tests {
     use crate::store::{
         MemStore, Reputation, Run, VERIFY_TTL, VerifyItem, VersionItem, VersionState,
     };
+    use std::collections::HashSet;
 
     const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const NOW_MS: u64 = 1_792_843_200_000;
@@ -439,6 +489,7 @@ mod tests {
             top: vec![2],
             slot_pairs: vec![(1, 3)],
             probation: vec![],
+            java: vec![],
         }
     }
 
@@ -464,6 +515,7 @@ mod tests {
             top: vec![],
             slot_pairs: vec![],
             probation: vec![],
+            java: vec![],
         }
     }
 
@@ -509,6 +561,7 @@ mod tests {
                         pseudonyms,
                         ..query(2, vec![Division::Masked])
                     },
+                    25,
                     NOW_MS,
                     &[1; 32],
                 )
@@ -524,6 +577,66 @@ mod tests {
     }
 
     #[test]
+    fn versions_go_only_to_clients_with_their_java() {
+        let store = MemStore::new();
+        // Version 9 needs Java 25 and isn't in the plan: its verification item waits for a
+        // client that has it.
+        store
+            .put_version(&VersionItem {
+                java: Some(25),
+                ..crate::testing::version(9, "x.New")
+            })
+            .unwrap();
+        store
+            .put_verify(&verify_item(
+                "0001#v",
+                Division::OneVsOne,
+                vec![9, 1],
+                VerifyKind::Check,
+            ))
+            .unwrap();
+        let mut server = WorkServer::new();
+        server.set_plan(Plan {
+            java: vec![(3, 25)],
+            ..plan_1v1(vec![(1, 2, 5), (3, 4, 5)])
+        });
+        let config = Config::default();
+        let serve = |server: &mut WorkServer, java: u16, seed: u8| {
+            server
+                .serve(
+                    &store,
+                    &config,
+                    &keys(),
+                    &user(50),
+                    &query(6, vec![Division::OneVsOne]),
+                    java,
+                    NOW_MS,
+                    &[seed; 32],
+                )
+                .unwrap()
+                .unwrap()
+        };
+        for seed in 0..20 {
+            let work = serve(&mut server, 21, seed);
+            assert_eq!(work.battles.len(), 6);
+            for battle in &work.battles {
+                let vids: Vec<u32> = battle.bots.iter().map(|b| b.vid).collect();
+                assert!(!vids.contains(&3) && !vids.contains(&9), "{vids:?}");
+            }
+        }
+        // The item was given back each time; a Java 25 client gets it and pair (3, 4).
+        let work = serve(&mut server, 25, 0);
+        assert_eq!(work.battles[0].kind, BattleKind::Verify);
+        let mut seen = HashSet::new();
+        for seed in 0..20 {
+            for battle in serve(&mut server, 25, seed).battles {
+                seen.extend(battle.bots.iter().map(|b| b.vid));
+            }
+        }
+        assert!(seen.contains(&3), "{seen:?}");
+    }
+
+    #[test]
     fn serves_a_signed_1v1_batch_from_the_plan() {
         let store = MemStore::new();
         let mut server = WorkServer::new();
@@ -536,6 +649,7 @@ mod tests {
                 &keys(),
                 &user(0),
                 &query(6, vec![Division::OneVsOne]),
+                25,
                 NOW_MS,
                 &[1; 32],
             )
@@ -582,6 +696,7 @@ mod tests {
                     &keys(),
                     &user(0),
                     &query(1, vec![Division::OneVsOne]),
+                    25,
                     NOW_MS,
                     &[i; 32],
                 )
@@ -611,6 +726,7 @@ mod tests {
                 &keys(),
                 &user(0),
                 &query(50, vec![Division::Melee]),
+                25,
                 NOW_MS,
                 &[2; 32],
             )
@@ -634,7 +750,7 @@ mod tests {
         let mut server = WorkServer::new();
         let config = Config::default();
         let ask = |server: &mut WorkServer, config: &Config, q: &WorkQuery| {
-            server.serve(&store, config, &keys(), &user(0), q, NOW_MS, &[3; 32])
+            server.serve(&store, config, &keys(), &user(0), q, 25, NOW_MS, &[3; 32])
         };
         // No plan at all.
         assert_eq!(
@@ -692,6 +808,7 @@ mod tests {
                     &keys(),
                     &user(0),
                     &query(1, Division::ALL.to_vec()),
+                    25,
                     NOW_MS,
                     &random,
                 )
@@ -760,6 +877,7 @@ mod tests {
         // A version that isn't in the plan comes from the store.
         store
             .put_version(&VersionItem {
+                java: None,
                 vid: 9,
                 bot: "x.New".into(),
                 version: "2".into(),
@@ -803,6 +921,7 @@ mod tests {
                 &keys(),
                 &user(49),
                 &one_v_one,
+                25,
                 NOW_MS,
                 &[4; 32],
             )
@@ -818,6 +937,7 @@ mod tests {
                 &keys(),
                 &user(50),
                 &one_v_one,
+                25,
                 NOW_MS,
                 &[5; 32],
             )
@@ -860,6 +980,7 @@ mod tests {
                 &keys(),
                 &user(50),
                 &one_v_one,
+                25,
                 NOW_MS,
                 &[6; 32],
             )
@@ -878,6 +999,7 @@ mod tests {
                 &keys(),
                 &user(50),
                 &one_v_one,
+                25,
                 NOW_MS,
                 &[7; 32],
             )
@@ -899,6 +1021,7 @@ mod tests {
                 &keys(),
                 &user(50),
                 &one_v_one,
+                25,
                 NOW_MS + 29_000,
                 &[8; 32],
             )
@@ -912,6 +1035,7 @@ mod tests {
                 &keys(),
                 &user(50),
                 &one_v_one,
+                25,
                 NOW_MS + 30_000,
                 &[9; 32],
             )
@@ -945,7 +1069,16 @@ mod tests {
         // An older client: the stage 1 check only; the tie-break stays unclaimed.
         let old = query(4, vec![Division::OneVsOne]);
         let work = server
-            .serve(&store, &config, &keys(), &user(50), &old, NOW_MS, &[4; 32])
+            .serve(
+                &store,
+                &config,
+                &keys(),
+                &user(50),
+                &old,
+                25,
+                NOW_MS,
+                &[4; 32],
+            )
             .unwrap()
             .unwrap();
         assert_eq!(work.battles[0].kind, BattleKind::Verify);
@@ -968,7 +1101,16 @@ mod tests {
         let mut server = WorkServer::new();
         server.set_plan(plan_1v1(vec![(1, 2, 5)]));
         let work = server
-            .serve(&store, &config, &keys(), &user(50), &new, NOW_MS, &[5; 32])
+            .serve(
+                &store,
+                &config,
+                &keys(),
+                &user(50),
+                &new,
+                25,
+                NOW_MS,
+                &[5; 32],
+            )
             .unwrap()
             .unwrap();
         assert_eq!(work.battles[0].kind, BattleKind::Verify);

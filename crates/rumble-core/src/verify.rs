@@ -1134,6 +1134,7 @@ mod tests {
         for vid in [1, 2] {
             store
                 .put_version(&crate::store::VersionItem {
+                    java: None,
                     vid,
                     bot: format!("a.Bot{vid}"),
                     version: "1".into(),

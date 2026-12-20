@@ -6,6 +6,7 @@
 //! from `CloudFront-Viewer-Address` (§5.1). No CORS headers: the site and the API share an
 //! origin.
 
+use rumble_core::config::BASE_CLIENT_JAVA;
 use rumble_core::api::{ApiError, ErrorCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -244,10 +245,37 @@ pub fn compare_releases(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     Some(a.cmp(&b).then(b_pre.cmp(&a_pre)))
 }
 
+/// The Java a client runs robots on, from its `X-Rumble-Client` release and the config's
+/// `clientJava` rows (ADR 0033): the highest Java of a row whose release it has reached;
+/// [`BASE_CLIENT_JAVA`] for an older client or a missing or unreadable header.
+pub fn client_java(header: Option<&str>, rows: &[(String, u16)]) -> u16 {
+    let release = header.and_then(client_release);
+    rows.iter()
+        .filter(|(from, _)| {
+            release.and_then(|r| compare_releases(r, from)) >= Some(std::cmp::Ordering::Equal)
+        })
+        .map(|&(_, java)| java)
+        .fold(BASE_CLIENT_JAVA, u16::max)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cmp::Ordering;
+
+    #[test]
+    fn client_java_follows_the_release() {
+        let rows = vec![("0.2.11".to_string(), 25), ("0.9.0".to_string(), 29)];
+        let java = |header: Option<&str>| client_java(header, &rows);
+        assert_eq!(java(None), 21);
+        assert_eq!(java(Some("curl/8")), 21);
+        assert_eq!(java(Some("robocode-s/0.2.10 (engine 1; linux-x64)")), 21);
+        assert_eq!(java(Some("robocode-s/0.2.11-rc1 (engine 1; linux-x64)")), 21);
+        assert_eq!(java(Some("robocode-s/0.2.11 (engine 1; linux-x64)")), 25);
+        assert_eq!(java(Some("robocode-s/0.3.0")), 25);
+        assert_eq!(java(Some("robocode-s/1.0.0")), 29);
+        assert_eq!(client_java(Some("robocode-s/9.9.9"), &[]), 21);
+    }
 
     #[test]
     fn requests() {

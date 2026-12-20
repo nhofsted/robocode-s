@@ -1127,6 +1127,7 @@ mod tests {
     fn jar(id: &str, version: &str, sha: char) -> FetchedJar {
         FetchedJar {
             info: JarInfo {
+                java: 8,
                 bot_id: id.into(),
                 version: version.into(),
                 main_class: id.into(),

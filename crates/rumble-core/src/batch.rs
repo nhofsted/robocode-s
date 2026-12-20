@@ -164,6 +164,7 @@ pub fn dropped_versions(versions: &[VersionItem]) -> HashSet<u32> {
 
 fn plan_bot(version: &VersionItem) -> PlanBot {
     PlanBot {
+        java: version.java.unwrap_or(crate::config::BASE_CLIENT_JAVA),
         vid: version.vid,
         id: version.bot.clone(),
         version: version.version.clone(),

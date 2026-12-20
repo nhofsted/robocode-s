@@ -30,6 +30,8 @@ Measured (`MathCheck`, 2M inputs per function, `Math` against `StrictMath` bit f
 
 **5. No warnings on robots' error output.** Java 24+ warns on first use of `sun.misc.Unsafe` memory access (JEP 498), which the robot host's protobuf does: every robot's error output got four lines. Robot JVMs (battles and listings) get `--sun-misc-unsafe-memory-access=allow`, Java 23's behaviour.
 
+**6. Older clients don't get robots they can't run.** A client before this release runs robots on Java 21, which can't load class version 66–69. Validation records the Java a jar needs: the highest major version of its classes, nested jars too, minus 44 (`JarInfo::java`, the version attribute `jv`). The planner lists the planned versions above Java 21 in the plan's `java`. `GET work` derives the client's Java from its release in `X-Rumble-Client` using the config's `clientJava` (`[["0.2.11", 25]]`; before the first row, or with no readable release, Java 21). It redraws plan battles with a version the client can't run, and gives back verification items that have one. The client sends nothing new: a later JRE move adds a `clientJava` row, with no protocol change. Versions registered before have no `jv` and need Java 21 at most, since import refused anything newer then.
+
 **Not changed:** the robot host, agent and tools are still compiled for Java 21 (`options.release = 21`, a JDK 21 builds them) and run on 25. The difftest oracle runs classic on the build's JDK 21; its `Math` is `StrictMath` there as here, so its verdicts don't change. The robot docs now say robots run on Java 25 and may be compiled for any level up to 25.
 
 ## Engine version
@@ -38,7 +40,7 @@ Kept at 1: rumble battles are byte-identical on Temurin 21 (`origin/main`) and T
 
 ## Consequences
 
-- Robots compiled for Java 22–25 load, are imported by the sync and can be submitted.
+- Robots compiled for Java 22–25 load, are imported by the sync and can be submitted. Only clients from 0.2.11 on fight them (item 6), so their battles come slower until older clients update; `minClient` can be raised to 0.2.11 to hurry that.
 - Every client downloads the new JRE once (about 50 MB) with the release that brings it; Docker users pull the new image.
 - A robot whose behaviour depends on the JDK's own code beyond `Math` (library results that changed between 21 and 25) would fight differently; the measurements below look for that.
 - A later JDK can add more inexact intrinsics: moving the pinned JRE again means rerunning `MathCheck` and the hash comparison.

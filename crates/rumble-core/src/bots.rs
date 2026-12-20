@@ -141,6 +141,7 @@ pub fn submit<S: Store + ?Sized>(
 
     let vid = store.next_vid()?;
     let version = VersionItem {
+        java: Some(info.java),
         vid,
         bot: info.bot_id.clone(),
         version: info.version.clone(),
@@ -274,6 +275,7 @@ pub(crate) fn imported_version(
     now: u64,
 ) -> VersionItem {
     VersionItem {
+        java: Some(info.java),
         vid,
         bot: info.bot_id.clone(),
         version: info.version.clone(),
@@ -913,6 +915,7 @@ mod tests {
 
     fn info(bot: &str, version: &str, sha: char) -> JarInfo {
         JarInfo {
+            java: 8,
             bot_id: bot.into(),
             version: version.into(),
             main_class: bot.into(),

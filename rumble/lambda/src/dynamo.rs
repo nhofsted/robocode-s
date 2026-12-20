@@ -388,6 +388,9 @@ fn version_item(version: &VersionItem) -> Item {
     if version.disagreements > 0 {
         item.insert("ndn".into(), n(version.disagreements));
     }
+    if let Some(java) = version.java {
+        item.insert("jv".into(), n(java));
+    }
     if let Some(llm) = &version.llm {
         item.insert("llm".into(), s(llm.usage.as_str()));
         if let Some(model) = &llm.model {
@@ -416,6 +419,7 @@ fn version_from(item: &Item) -> StoreResult<VersionItem> {
         None => parse(parse_vid36(sk.strip_prefix("V#").ok_or_else(|| bad("sk"))?))?,
     };
     Ok(VersionItem {
+        java: opt_n(item, "jv")?,
         vid,
         bot: get_s(item, "bot")?,
         version: get_s(item, "ver")?,
@@ -1516,6 +1520,14 @@ mod tests {
             let item = version_item(&declared);
             assert_eq!(version_from(&item).unwrap(), declared);
         }
+        let java = VersionItem {
+            java: Some(25),
+            ..colored.clone()
+        };
+        let item = version_item(&java);
+        assert_eq!(item.get("jv"), Some(&n(25)));
+        assert_eq!(version_from(&item).unwrap(), java);
+        assert_eq!(version_from(&version_item(&colored)).unwrap().java, None);
         let marker = BatchMarker {
             batch_id: "b-1".into(),
             uid: "g1".into(),

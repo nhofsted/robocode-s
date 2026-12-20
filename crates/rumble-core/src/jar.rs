@@ -36,6 +36,10 @@ pub struct JarInfo {
     pub sha256: String,
     /// Size of the jar in bytes.
     pub size: u64,
+    /// The Java feature version its classes need: the highest class file major version of
+    /// all its classes (nested jars' too) minus 44 (ADR 0033). Clients that run robots on
+    /// an older Java don't get its battles.
+    pub java: u16,
 }
 
 /// Lowercase hex SHA-256.
@@ -244,6 +248,7 @@ fn validate_inner(
 
     // 4. Codesize, as classic's tool: every .class entry, jars inside jars too.
     let mut total: u64 = 0;
+    let mut max_major: u16 = 0;
     let mut problems = Vec::new();
     for (name, data) in &classes {
         match codesize::parse_class(data) {
@@ -253,12 +258,15 @@ fn validate_inner(
                 info.major.saturating_sub(44),
                 MAX_CLASS_MAJOR - 44
             )),
-            Ok(info) => total += u64::from(info.code_size),
+            Ok(info) => {
+                total += u64::from(info.code_size);
+                max_major = max_major.max(info.major);
+            }
             Err(why) => problems.push(format!("{name}: {why}")),
         }
     }
     for (name, data) in &jars {
-        match nested_codesize(data, 1, &mut budget) {
+        match nested_codesize(data, 1, &mut budget, &mut max_major) {
             Ok(size) => total += size,
             Err(why) => problems.push(format!("{name}: {why}")),
         }
@@ -292,6 +300,7 @@ fn validate_inner(
         weight_class: WeightClass::of(codesize, &config.weight_limits),
         sha256: sha256_hex(bytes),
         size: bytes.len() as u64,
+        java: max_major.saturating_sub(44),
     };
     Ok((info, from_fallback))
 }
@@ -305,7 +314,8 @@ pub fn jar_codesize(bytes: &[u8], config: &Config) -> Result<u32, String> {
         entries: 0,
         max_entries: u64::from(config.jar.max_entries),
     };
-    nested_codesize(bytes, 0, &mut budget).map(|total| u32::try_from(total).unwrap_or(u32::MAX))
+    nested_codesize(bytes, 0, &mut budget, &mut 0)
+        .map(|total| u32::try_from(total).unwrap_or(u32::MAX))
 }
 
 /// Unpacked bytes and entries so far, over the jar and the jars inside it.
@@ -341,7 +351,13 @@ impl Budget {
 }
 
 /// The codesize of a jar's `.class` entries and, recursively, of the jars inside it.
-fn nested_codesize(bytes: &[u8], depth: u32, budget: &mut Budget) -> Result<u64, String> {
+/// The codesize of a (nested) jar; `max_major` grows to its classes' highest major version.
+fn nested_codesize(
+    bytes: &[u8],
+    depth: u32,
+    budget: &mut Budget,
+    max_major: &mut u16,
+) -> Result<u64, String> {
     if depth > MAX_NESTING {
         return Err("jars are nested too deeply".to_string());
     }
@@ -367,14 +383,20 @@ fn nested_codesize(bytes: &[u8], depth: u32, budget: &mut Budget) -> Result<u64,
             .read(&mut entry, true)
             .map_err(|e| format!("{name}: {e}"))?;
         if lower.ends_with(".class") {
-            total += u64::from(
-                codesize::parse_class(&data)
-                    .map_err(|e| format!("{name}: {e}"))?
-                    .code_size,
-            );
+            let info = codesize::parse_class(&data).map_err(|e| format!("{name}: {e}"))?;
+            if info.major > MAX_CLASS_MAJOR {
+                return Err(format!(
+                    "{name} is compiled for class file version {} (Java {}); the newest supported is {MAX_CLASS_MAJOR} (Java {})",
+                    info.major,
+                    info.major.saturating_sub(44),
+                    MAX_CLASS_MAJOR - 44
+                ));
+            }
+            *max_major = (*max_major).max(info.major);
+            total += u64::from(info.code_size);
         } else {
-            total +=
-                nested_codesize(&data, depth + 1, budget).map_err(|e| format!("{name}: {e}"))?;
+            total += nested_codesize(&data, depth + 1, budget, max_major)
+                .map_err(|e| format!("{name}: {e}"))?;
         }
     }
     Ok(total)
@@ -933,9 +955,21 @@ mod tests {
             e[0].contains("version 70 (Java 26); the newest supported is 69 (Java 25)"),
             "{e:?}"
         );
-        // Java 25 itself is accepted.
+        // Java 25 itself is accepted, and recorded as the level the jar needs.
         files[0].1 = class_with_code(100, 69);
-        assert!(validate(&build_vec(&files), &Config::default()).is_ok());
+        assert_eq!(
+            validate(&build_vec(&files), &Config::default())
+                .unwrap()
+                .java,
+            25
+        );
+        files[0].1 = class_with_code(100, 65);
+        assert_eq!(
+            validate(&build_vec(&files), &Config::default())
+                .unwrap()
+                .java,
+            21
+        );
     }
 
     #[test]
