@@ -110,13 +110,14 @@ Admin commands (an admin account; they print the server's answer):
                          flag a version as not reproducible (its battles are never
                          verified, nobody is penalized by them) or clear the flag
   admin purge ID --until YYYYMMDDHH --versions FILE --reason TEXT [--all-recordings]
-              [--apply]
+              [--division D] [--apply]
                          take the battles of the versions in FILE (one <id> <version>
                          a line) up to that hour (UTC, over) out of the rankings, to be
                          fought again (docs/rumble-backend.md 12.4); shows which
                          versions there are and stores nothing without --apply;
                          --all-recordings deletes every recording too (to be filled
-                         again)
+                         again); --division takes out only that division's battles
+                         (1v1, melee or masked; not with --all-recordings)
   admin alerts           the open alerts (verification mismatches and the like)
   admin config get       print the configuration overrides
   admin config set FILE  replace them with the JSON in FILE
@@ -160,6 +161,7 @@ pub enum Command {
         versions: PathBuf,
         reason: String,
         all_recordings: bool,
+        division: Option<Division>,
         apply: bool,
     },
     Alerts,
@@ -507,9 +509,9 @@ fn parse_repair(args: &[String]) -> Result<Command, String> {
 }
 
 fn parse_purge(args: &[String]) -> Result<Command, String> {
-    const USAGE: &str = "admin purge ID --until YYYYMMDDHH --versions FILE --reason TEXT [--all-recordings] [--apply]";
+    const USAGE: &str = "admin purge ID --until YYYYMMDDHH --versions FILE --reason TEXT [--all-recordings] [--division D] [--apply]";
     let (mut id, mut until, mut versions, mut reason, mut apply) = (None, None, None, None, false);
-    let mut all_recordings = false;
+    let (mut all_recordings, mut division) = (false, None);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().cloned().ok_or(format!("{arg} needs a value"));
@@ -519,10 +521,14 @@ fn parse_purge(args: &[String]) -> Result<Command, String> {
             "--reason" => reason = Some(value()?),
             "--apply" => apply = true,
             "--all-recordings" => all_recordings = true,
+            "--division" => division = Some(value()?.parse::<Division>()?),
             a if a.starts_with("--") => return Err(format!("admin purge: unknown option {a}")),
             a if id.is_none() => id = Some(a.to_string()),
             _ => return Err(USAGE.into()),
         }
+    }
+    if all_recordings && division.is_some() {
+        return Err("admin purge: --division can't go with --all-recordings".into());
     }
     match (id, until, versions, reason) {
         (Some(id), Some(until), Some(versions), Some(reason)) if !reason.trim().is_empty() => {
@@ -532,6 +538,7 @@ fn parse_purge(args: &[String]) -> Result<Command, String> {
                 versions,
                 reason,
                 all_recordings,
+                division,
                 apply,
             })
         }
@@ -638,6 +645,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
             versions,
             reason,
             all_recordings,
+            division,
             apply,
         } => {
             let text = std::fs::read_to_string(versions)
@@ -663,6 +671,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
                 reason: reason.clone(),
                 all_recordings: *all_recordings,
                 dry_run: !apply,
+                division: *division,
             };
             let (api, _) = signed_in(&parsed)?;
             let answer = api.admin_purge(&request).map_err(|e| e.to_string())?;
@@ -1371,8 +1380,28 @@ mod tests {
                 versions: "v.txt".into(),
                 reason: "x".into(),
                 all_recordings: false,
+                division: None,
                 apply: false
             }
+        );
+        let masked = "admin purge names --until 2026122018 --versions v.txt --reason x \
+                      --division masked --apply";
+        assert_eq!(
+            parse(masked).unwrap().command,
+            Command::Purge {
+                id: "names".into(),
+                until: 2026122018,
+                versions: "v.txt".into(),
+                reason: "x".into(),
+                all_recordings: false,
+                division: Some(Division::Masked),
+                apply: true
+            }
+        );
+        assert!(parse(&format!("{masked} --all-recordings")).is_err());
+        assert!(
+            parse("admin purge n --until 2026122018 --versions v --reason x --division teams")
+                .is_err()
         );
         assert!(parse("admin purge rules3 --until 2026110312 --versions v.txt").is_err());
         assert!(parse("admin purge --until 2026110312 --versions v.txt --reason x").is_err());

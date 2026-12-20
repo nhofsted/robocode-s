@@ -832,6 +832,7 @@ pub fn run(world: &World, data_dir: &Path) {
         reason: "rules 3".into(),
         all_recordings: true,
         dry_run: false,
+        division: None,
     };
     let answer = bots::purge(store, &request, world.now_ms()).unwrap();
     assert_eq!(answer.vids, vec![purged]);
@@ -910,6 +911,38 @@ pub fn run(world: &World, data_dir: &Path) {
             .code,
         rumble_core::api::ErrorCode::Conflict
     );
+    // A purge of Masked only: the version's battles here are all 1v1 and melee, and stay.
+    let other = posted
+        .records
+        .iter()
+        .filter(|(uid, r)| uid != "g102" && r.failed.is_none())
+        .flat_map(|(_, r)| r.contestants.iter().map(|e| e.vid))
+        .find(|vid| ![1, 7, purged].contains(vid))
+        .expect("another version");
+    let other_version = store.get_version(other).unwrap().unwrap();
+    let masked = rumble_core::api::PurgeRequest {
+        id: "names".into(),
+        versions: vec![rumble_core::api::PurgeVersion {
+            bot: other_version.bot.clone(),
+            version: other_version.version.clone(),
+        }],
+        all_recordings: false,
+        division: Some(Division::Masked),
+        ..request.clone()
+    };
+    assert_eq!(
+        bots::purge(store, &masked, world.now_ms()).unwrap().vids,
+        vec![other]
+    );
+    let names = loop {
+        let report = world.cleanup(u64::MAX);
+        if let Some(p) = report.purges.into_iter().find(|p| p.id == "names")
+            && p.finished
+        {
+            break p;
+        }
+    };
+    assert_eq!(names.corrected, 0, "no Masked battle, nothing corrected");
     // Folded, the corrections take the version's battles out of the pairing state.
     world.set(T0 + 6 * 3600);
     world.plan();

@@ -805,6 +805,11 @@ pub fn purge<S: Store + ?Sized>(
             request.id
         )));
     }
+    if request.division.is_some() && request.all_recordings {
+        return Err(bad(
+            "a purge of one division can't take every recording".to_string()
+        ));
+    }
     if crate::batch::hour_start(request.until).is_none() {
         return Err(bad(format!(
             "until {}: not an hour (YYYYMMDDHH)",
@@ -843,9 +848,12 @@ pub fn purge<S: Store + ?Sized>(
             sort: format!("{now_ms:013}#purge.{}", request.id),
             kind: PURGE_ALERT.to_string(),
             text: format!(
-                "purge {}: battles of {} versions{}, rules changed in {}: {reason}",
+                "purge {}: battles of {} versions{}{}, rules changed in {}: {reason}",
                 request.id,
                 vids.len(),
+                request
+                    .division
+                    .map_or(String::new(), |d| format!(" in {d}")),
                 if request.all_recordings {
                     " and every recording"
                 } else {
@@ -853,7 +861,13 @@ pub fn purge<S: Store + ?Sized>(
                 },
                 request.until
             ),
-            reference: purge_reference(&request.id, request.until, &vids, request.all_recordings),
+            reference: purge_reference(
+                &request.id,
+                request.until,
+                &vids,
+                request.all_recordings,
+                request.division,
+            ),
             ttl: now_ms / 1000 + ALERT_TTL,
         })?;
     }
@@ -1640,6 +1654,7 @@ mod tests {
             reason: "rules 3".into(),
             all_recordings: false,
             dry_run,
+            division: None,
         };
         let now_ms = NOW * 1000;
         let past = hour_key(NOW - 7200);
@@ -1673,6 +1688,30 @@ mod tests {
             code(&request("x", 2026139999, false)),
             ErrorCode::BadRequest
         );
+        // One division's purge: in the reference, and never with every recording.
+        let masked = PurgeRequest {
+            division: Some(Division::Masked),
+            ..request("names", past, false)
+        };
+        assert_eq!(
+            code(&PurgeRequest {
+                all_recordings: true,
+                ..masked.clone()
+            }),
+            ErrorCode::BadRequest
+        );
+        purge(&store, &masked, now_ms).unwrap();
+        let alert = store
+            .list_alerts()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.reference.starts_with("names "))
+            .unwrap();
+        assert_eq!(
+            parse_purge_reference(&alert.reference).unwrap().division,
+            Some(Division::Masked)
+        );
+        assert!(alert.text.contains(" in masked,"), "{}", alert.text);
     }
 
     #[test]
