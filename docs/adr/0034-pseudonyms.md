@@ -19,7 +19,7 @@ A rule `pseudonyms` beside `hideEnemyNames`. With both on, a robot sees each ene
 
 ## Consequences
 
-- Rolling out changes Masked's rules. Deploy after the 0.2.11 release, set `rep.settleBefore` to the deploy time (verification items of `#<index>` runs can't be compared with pseudonym runs), and purge Masked's results once the batches served before the deploy are past their deadline. Masked restarts from no pairings.
+- Rolling out changes Masked's rules. Deploy after the 0.2.11 release, set `rep.settleBefore` to the deploy time (verification items of `#<index>` runs can't be compared with pseudonym runs), and once the batches served before the deploy are past their deadline, purge Masked's battles of the two versions `#<index>` broke (pe.SandboxDT 3.02, traker.Eraser 1) with `admin purge … --division masked` (owner, 2026-12-20). The other bots' Masked APS was within noise of their 1v1 APS, so the rest stays.
 - Until enough contributors run 0.2.11, Masked gets little work.
 - A bot listed later may have a class name some pseudonym contains, and author packages are random two or three letters, so `pe.` or `kc.` come up now and then. A bot that special-cases those then misjudges a few battles. That's accepted, as keeping a list would change battles.
 - A robot can still tell that names are made up (by keeping a list of real names) and can still recognise an opponent by how it plays.

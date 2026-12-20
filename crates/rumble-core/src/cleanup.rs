@@ -289,17 +289,28 @@ pub struct PurgeCursor {
     /// Slot groups of that list deleted so far.
     #[serde(default)]
     pub slots_done: usize,
+    /// Only this division's battles go (e.g. Masked's of the `#<index>` names, ADR 0034);
+    /// `None`: every division's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub division: Option<Division>,
 }
 
 /// The `kind` of the alert that asks for a purge (`POST admin/purge`).
 pub const PURGE_ALERT: &str = "purge";
 
-/// What a purge alert's `reference` holds: `<id> <until hour> <vid>,<vid>,...`, and ` rec`
-/// if every recording goes too.
-pub fn purge_reference(id: &str, until: u32, vids: &BTreeSet<u32>, recordings: bool) -> String {
+/// What a purge alert's `reference` holds: `<id> <until hour> <vid>,<vid>,...`, ` rec` if
+/// every recording goes too, and ` in=<division>` if only that division's battles go.
+pub fn purge_reference(
+    id: &str,
+    until: u32,
+    vids: &BTreeSet<u32>,
+    recordings: bool,
+    division: Option<Division>,
+) -> String {
     let vids: Vec<String> = vids.iter().map(u32::to_string).collect();
     let rec = if recordings { " rec" } else { "" };
-    format!("{id} {until} {}{rec}", vids.join(","))
+    let only = division.map_or(String::new(), |d| format!(" in={}", d.as_str()));
+    format!("{id} {until} {}{rec}{only}", vids.join(","))
 }
 
 /// A purge alert's `reference`, read.
@@ -309,10 +320,11 @@ pub struct PurgeAsked {
     pub until: u32,
     pub vids: BTreeSet<u32>,
     pub recordings: bool,
+    pub division: Option<Division>,
 }
 
-/// The id, the switch's hour, the versions and whether every recording goes, of a purge
-/// alert's `reference`.
+/// The id, the switch's hour, the versions, whether every recording goes and the division
+/// it is limited to, of a purge alert's `reference`.
 pub fn parse_purge_reference(reference: &str) -> Option<PurgeAsked> {
     let mut parts = reference.split(' ');
     let id = parts.next()?.to_string();
@@ -322,16 +334,21 @@ pub fn parse_purge_reference(reference: &str) -> Option<PurgeAsked> {
         .split(',')
         .map(|v| v.parse().ok())
         .collect::<Option<BTreeSet<u32>>>()?;
-    let recordings = match parts.next() {
-        None => false,
-        Some("rec") => true,
-        Some(_) => return None,
+    let mut next = parts.next();
+    let recordings = next == Some("rec");
+    if recordings {
+        next = parts.next();
+    }
+    let division = match next {
+        None => None,
+        Some(only) => Some(only.strip_prefix("in=")?.parse().ok()?),
     };
     (!id.is_empty() && !vids.is_empty() && parts.next().is_none()).then_some(PurgeAsked {
         id,
         until,
         vids,
         recordings,
+        division,
     })
 }
 
@@ -341,6 +358,7 @@ pub fn purge_cursor(
     vids: BTreeSet<u32>,
     reason: &str,
     recordings: bool,
+    division: Option<Division>,
     versions: &[VersionItem],
     now_ms: u64,
 ) -> PurgeCursor {
@@ -365,6 +383,7 @@ pub fn purge_cursor(
         recordings_done: false,
         tracks_done: false,
         slots_done: 0,
+        division,
     }
 }
 
@@ -383,7 +402,8 @@ impl PurgeCursor {
 /// The records of one partition's items that a purge must cancel: every counted record (of
 /// a non-held item, any uid: a verification's majority record and a released one count
 /// too) with a purged version, except those a correction in this or a later partition
-/// already cancelled. Failed battles only count towards failure tallies: they stay.
+/// already cancelled. Failed battles only count towards failure tallies: they stay. A purge
+/// limited to a division leaves the others' records alone.
 pub fn purge_corrections(cursor: &mut PurgeCursor, items: &[LogItem]) -> Vec<(Record, i64)> {
     let decoded: Vec<Vec<(Record, i64)>> = items
         .iter()
@@ -396,6 +416,7 @@ pub fn purge_corrections(cursor: &mut PurgeCursor, items: &[LogItem]) -> Vec<(Re
         .collect();
     let purged = |record: &Record| {
         record.failed.is_none()
+            && cursor.division.is_none_or(|d| record.division == d)
             && record
                 .contestants
                 .iter()
@@ -656,18 +677,31 @@ mod tests {
     #[test]
     fn purge_references_round_trip() {
         let vids: BTreeSet<u32> = [3, 17, 900].into();
-        let reference = purge_reference("rules3", 2026110312, &vids, false);
+        let reference = purge_reference("rules3", 2026110312, &vids, false, None);
         assert_eq!(reference, "rules3 2026110312 3,17,900");
-        let asked = |recordings| PurgeAsked {
+        let asked = |recordings, division| PurgeAsked {
             id: "rules3".to_string(),
             until: 2026110312,
             vids: vids.clone(),
             recordings,
+            division,
         };
-        assert_eq!(parse_purge_reference(&reference), Some(asked(false)));
-        let reference = purge_reference("rules3", 2026110312, &vids, true);
+        assert_eq!(parse_purge_reference(&reference), Some(asked(false, None)));
+        let reference = purge_reference("rules3", 2026110312, &vids, true, None);
         assert_eq!(reference, "rules3 2026110312 3,17,900 rec");
-        assert_eq!(parse_purge_reference(&reference), Some(asked(true)));
+        assert_eq!(parse_purge_reference(&reference), Some(asked(true, None)));
+        let masked = Some(Division::Masked);
+        let reference = purge_reference("rules3", 2026110312, &vids, false, masked);
+        assert_eq!(reference, "rules3 2026110312 3,17,900 in=masked");
+        assert_eq!(
+            parse_purge_reference(&reference),
+            Some(asked(false, masked))
+        );
+        let reference = purge_reference("rules3", 2026110312, &vids, true, masked);
+        assert_eq!(reference, "rules3 2026110312 3,17,900 rec in=masked");
+        assert_eq!(parse_purge_reference(&reference), Some(asked(true, masked)));
+        assert_eq!(parse_purge_reference("x 2026110312 1 in=teams"), None);
+        assert_eq!(parse_purge_reference("x 2026110312 1 in=masked rec"), None);
         assert_eq!(parse_purge_reference("x 2026110312 1 tracks"), None);
         assert_eq!(parse_purge_reference("x 2026110312 "), None);
         assert_eq!(parse_purge_reference("x 2026110312 1,a"), None);
@@ -680,7 +714,7 @@ mod tests {
             version(1, "a.A", VersionState::Active),
             version(2, "b.B", VersionState::Active),
         ];
-        let mut cursor = purge_cursor([1].into(), "rules 3", false, &versions, NOW * 1000);
+        let mut cursor = purge_cursor([1].into(), "rules 3", false, None, &versions, NOW * 1000);
         assert_eq!((cursor.next, cursor.stop), (hour_key(NOW), hour_key(NOW)));
         // A later partition: a verification corrected a record of version 1 (the original
         // with weight -1, the majority's +1, both system's).
@@ -721,7 +755,7 @@ mod tests {
         assert_eq!(out, vec![(from("g8", record(3, 1, 20.0)), 8)]);
         assert!(cursor.cancelled.is_empty());
         // A correction and its original in the same partition cancel each other.
-        let mut cursor = purge_cursor([2].into(), "rules 3", false, &versions, NOW * 1000);
+        let mut cursor = purge_cursor([2].into(), "rules 3", false, None, &versions, NOW * 1000);
         let same = vec![
             log("g7", &[(record(1, 2, 70.0), 5)], false),
             log(SYSTEM_UID, &[(record(1, 2, 70.0).negated(), 5)], false),
@@ -729,5 +763,38 @@ mod tests {
         assert!(purge_corrections(&mut cursor, &same).is_empty());
         let prefix = purge_correction_prefix(NOW * 1000, "rules3", 2026102410);
         assert!(prefix.ends_with("#purge.rules3.2026102410."));
+    }
+
+    #[test]
+    fn a_purge_of_one_division_leaves_the_others() {
+        let versions = vec![version(1, "a.A", VersionState::Active)];
+        let masked = Some(Division::Masked);
+        let mut cursor = purge_cursor([1].into(), "names", false, masked, &versions, NOW * 1000);
+        let in_masked = Record {
+            division: Division::Masked,
+            ..record(1, 2, 0.0)
+        };
+        let items = vec![log(
+            "g7",
+            &[(record(1, 2, 70.0), 5), (in_masked.clone(), 6)],
+            false,
+        )];
+        let out = purge_corrections(&mut cursor, &items);
+        let expected = Record {
+            uid: "g7".to_string(),
+            ..in_masked.negated()
+        };
+        assert_eq!(out, vec![(expected, 6)], "only Masked's record");
+        // The cursor keeps its division across saves; older cursors have none.
+        let saved = serde_json::to_string(&cursor).unwrap();
+        assert!(saved.contains(r#""division":"masked""#));
+        let read: PurgeCursor = serde_json::from_str(&saved).unwrap();
+        assert_eq!(read.division, masked);
+        let unlimited = purge_cursor([1].into(), "x", false, None, &versions, NOW * 1000);
+        assert!(
+            !serde_json::to_string(&unlimited)
+                .unwrap()
+                .contains("division")
+        );
     }
 }

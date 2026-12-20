@@ -925,6 +925,10 @@ pub struct PurgeRequest {
     pub all_recordings: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
+    /// Only this division's battles go (with `allRecordings` refused); absent: every
+    /// division's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub division: Option<Division>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
