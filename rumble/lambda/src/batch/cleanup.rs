@@ -439,6 +439,7 @@ fn purges(
                 asked.vids,
                 &text,
                 asked.recordings,
+                asked.division,
                 &versions,
                 batch.now_ms(),
             );
@@ -455,13 +456,17 @@ fn purges(
             state.purges.insert(id.clone(), cursor.clone());
             batch.write_state_json(key, state)
         };
-        // No verification of a purged battle may correct it after the purge.
-        let vids = cursor.vids.clone();
+        // No verification of a purged battle may correct it after the purge (of its
+        // division, for a purge limited to one).
+        let (vids, division) = (cursor.vids.clone(), cursor.division);
         drop_verify_items(
             batch,
             engine,
             &mut cursor,
-            |item| item.bots.iter().any(|v| vids.contains(v)),
+            |item| {
+                division.is_none_or(|d| item.division == d)
+                    && item.bots.iter().any(|v| vids.contains(v))
+            },
             &mut save,
         )?;
         walk_log(

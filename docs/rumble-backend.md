@@ -170,7 +170,7 @@ Auth column: `-` none, `T` upload token or session, `S` session cookie only (bro
 | `POST admin/bots/import` | A | Registers an imported bot version (§16) |
 | `POST admin/bots/claim` | A | `{"bot", "github"}`: gives a bot to a user |
 | `POST admin/bots/remove` | A | `{"bot", "reason"}`: takedown (§12.4) |
-| `POST admin/purge` | A | `{"id", "versions": [{"bot", "version"}], "until": YYYYMMDDHH, "reason", "dryRun"?}`: purge those versions' battles up to the hour (§12.4) → `{"id", "until", "vids", "missing", "stored"}` |
+| `POST admin/purge` | A | `{"id", "versions": [{"bot", "version"}], "until": YYYYMMDDHH, "reason", "allRecordings"?, "division"?, "dryRun"?}`: purge those versions' battles up to the hour (§12.4); with `division` only that division's battles and verification items (not with `allRecordings`; e.g. Masked's of the `#<index>` names, ADR 0034) → `{"id", "until", "vids", "missing", "stored"}` |
 | `POST admin/users/update` | A | `{"uid", "rep"?, "state"?, "admin"?, "trusted"?, "mismatches"?, "clearMismatchTimes"?}`; with only `uid` it changes nothing and answers the user (what `admin repair` reads, §11.5) |
 | `GET admin/bots/nd`, `POST admin/bots/nd` | A | The versions flagged nondeterministic or seen in a three-way disagreement; `{"bot", "version", "reason"?}` flags (an empty reason is `admin`) or, without `reason`, clears the flag (§11.5) |
 | `GET admin/alerts` | A | Open alerts (§11.4) |
