@@ -197,7 +197,7 @@ pub struct WorkQuery {
     /// only such clients are served stage 2 verification items. Absent: false.
     pub twice: bool,
     /// `pseudonyms=1`: the client runs battles with [`Rules::pseudonyms`] (from 0.2.11,
-    /// ADR 0033); divisions that use them are served only to such clients. Absent: false.
+    /// ADR 0034); divisions that use them are served only to such clients. Absent: false.
     pub pseudonyms: bool,
 }
 
@@ -281,7 +281,7 @@ pub struct Rules {
     pub inactivity_time: u32,
     pub sentry_border: u32,
     pub hide_enemy_names: bool,
-    /// With `hide_enemy_names`: enemies get made-up robot names (ADR 0033). Served only to
+    /// With `hide_enemy_names`: enemies get made-up robot names (ADR 0034). Served only to
     /// clients that ask with `pseudonyms=1`; absent means false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pseudonyms: bool,

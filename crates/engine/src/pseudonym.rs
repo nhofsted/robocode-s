@@ -11,7 +11,7 @@
 //!   battles, so they never change. They were cleared once (2026-12-20) of words that
 //!   spelled a real robot's class name (`Toad`, `Hollow`, ...); there is no list of real
 //!   robots or authors to keep up to date, so a pseudonym can still happen to name a
-//!   real robot or author package (ADR 0033).
+//!   real robot or author package (ADR 0034).
 //! - **Deterministic.** Drawn from the battle seed with a generator of its own, so the
 //!   battle's `Random` draws stay as they were and a re-run of a battle sees the same
 //!   pseudonyms. One per robot for the whole battle; a new battle draws new ones.

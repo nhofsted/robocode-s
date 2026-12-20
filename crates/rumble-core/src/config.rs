@@ -72,7 +72,7 @@ pub struct DivisionConfig {
     pub inactivity_time: u32,
     pub sentry_border: u32,
     pub hide_enemy_names: bool,
-    /// Hidden names are made-up robot names, not `#<index>` (ADR 0033); only clients that
+    /// Hidden names are made-up robot names, not `#<index>` (ADR 0034); only clients that
     /// run them get the division's work.
     pub pseudonyms: bool,
 }
@@ -362,7 +362,7 @@ impl Default for Config {
             paused: false,
             // Shares weigh the divisions a client offers: 1v1 and melee keep theirs, so clients
             // without Masked (before 0.2.10) split as before; one with all three gives Masked
-            // 0.15 / 1.15, about 13% of its batches. Masked's names are pseudonyms (ADR 0033),
+            // 0.15 / 1.15, about 13% of its batches. Masked's names are pseudonyms (ADR 0034),
             // so clients before 0.2.11 (no `pseudonyms=1`) don't get its work.
             divisions: PerDivision {
                 one_vs_one: DivisionConfig::with(35, 800, 600, 2, 0.7),

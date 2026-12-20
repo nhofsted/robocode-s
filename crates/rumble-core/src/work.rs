@@ -195,7 +195,7 @@ impl WorkServer {
         let mut random = Random::new(random);
 
         // 1. One division, with probability ∝ its share among those offered with work. A
-        // division with pseudonyms only for clients that run them (ADR 0033): an older
+        // division with pseudonyms only for clients that run them (ADR 0034): an older
         // client would hide names as `#<index>`.
         let mut offered: Vec<Division> = Vec::new();
         for &division in &query.divisions {

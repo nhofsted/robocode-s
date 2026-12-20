@@ -259,7 +259,7 @@ pub struct Rules {
     /// Turns without damage before the robots lose energy.
     pub inactivity_time: i64,
     pub hide_enemy_names: bool,
-    /// With `hide_enemy_names`: made-up robot names instead of `#<index>` (ADR 0033).
+    /// With `hide_enemy_names`: made-up robot names instead of `#<index>` (ADR 0034).
     pub pseudonyms: bool,
     pub sentry_border: i32,
 }

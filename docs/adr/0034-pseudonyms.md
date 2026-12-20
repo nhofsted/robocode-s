@@ -1,6 +1,6 @@
-# 0033. Pseudonyms: hidden enemy names that look like real robot names
+# 0034. Pseudonyms: hidden enemy names that look like real robot names
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-20
 
 ## Context

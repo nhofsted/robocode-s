@@ -45,7 +45,7 @@ Battle:
   --sentry-border N      sentry border size (default 100)
   --hide-enemy-names     robots see enemies as #1, #2 (as classic)
   --pseudonyms           robots see enemies as made-up robot names, such as
-                         vt.harbor.WaryHeron 1.4, never a real robot's (ADR 0033);
+                         vt.harbor.WaryHeron 1.4, never a real robot's (ADR 0034);
                          implies --hide-enemy-names
   --classic              classic timing: robots that are too slow skip turns,
                          instead of the deterministic mode (ADR 0005)

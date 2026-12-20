@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: EPL-2.0
 
-//! Pseudonyms (ADR 0033): with `hide_enemy_names` and `pseudonyms`, a robot sees its enemy
+//! Pseudonyms (ADR 0034): with `hide_enemy_names` and `pseudonyms`, a robot sees its enemy
 //! under one made-up robot name for the whole battle, and the battle plays out as it does
 //! with classic's `#<index>`.
 

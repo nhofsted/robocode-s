@@ -21,7 +21,7 @@ const GUN_COOLING: &str = "robocode.battle.gunCoolingRate";
 const INACTIVITY: &str = "robocode.battle.rules.inactivityTime";
 const HIDE_NAMES: &str = "robocode.battle.hideEnemyNames";
 const SENTRY_BORDER: &str = "robocode.battle.sentryBorderSize";
-/// robocode-s's own (ADR 0033): classic ignores it, and it is written only when set.
+/// robocode-s's own (ADR 0034): classic ignores it, and it is written only when set.
 const PSEUDONYMS: &str = "robocodes.battle.pseudonyms";
 const ROBOTS: &str = "robocode.battle.selectedRobots";
 
