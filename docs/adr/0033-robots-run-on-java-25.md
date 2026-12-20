@@ -52,6 +52,8 @@ Kept at 1: rumble battles are byte-identical on Temurin 21 (`origin/main`) and T
 - **Tests on Java 25:** the workspace's tests (623) and the ignored ones that need Java (37: battles, deterministic threads and their punishment, the rumble client against a local server, and one battle in Docker (the new image), the OS sandbox and none, cold and warm hosts, with the same result), `java-determinism` and `java-compat`'s tests.
 - **stelo.NeuroVortex 1.1** (its own jar, class version 69) fights deterministic battles (3 rounds against sample.Crazy, seed 7: 437.4 to 0), with nothing on its error output.
 
-Not run: `rules-impact.py` over every ranked version (thousands of battles); the other corpus batches; macOS, Windows and ARM (whose JREs are pinned by checksum but weren't run).
+- **`rules-impact.py`** (35 rounds against sample.Crazy and sample.Walls, the old rules against the new, each version's jar from the rumble): 249 of the 1365 ranked versions, 498 pairs of battles, all with the same scores and skipped turns, no errors. They are the first 214 in alphabetical order, plus targeted ones: the 12 versions whose classes call `Math` or `StrictMath`'s `tanh` or `cbrt` (the intrinsics of item 3), and the 30 versions of the robots that took work to play out deterministically (named in ADR 0009, 0013, 0014, 0018, 0023, 0025, 0026 and 0027, or in the commits that fixed their battles). The owner stopped the full run there (about 8 h more) since nothing pointed to a difference.
+
+Not run: the rest of the ranked versions; the other corpus batches; macOS, Windows and ARM (whose JREs are pinned by checksum but weren't run).
 
 So engine version 1 is kept: no measured battle changed.
