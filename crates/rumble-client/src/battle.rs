@@ -164,6 +164,7 @@ pub fn engine_rules(rules: &Rules) -> BattleRules {
         gun_cooling_rate: rules.gun_cooling_rate,
         inactivity_time: i64::from(rules.inactivity_time),
         hide_enemy_names: rules.hide_enemy_names,
+        pseudonyms: rules.pseudonyms,
         sentry_border_size: rules.sentry_border as i32,
     }
 }
@@ -765,6 +766,7 @@ mod tests {
             inactivity_time: 450,
             sentry_border: 100,
             hide_enemy_names: false,
+            pseudonyms: false,
         };
         let snapshot = |round: i32, turn: i64, robot0: v1::Colors| {
             server_message::Msg::TurnSnapshot(v1::TurnSnapshot {

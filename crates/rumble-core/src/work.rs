@@ -97,6 +97,7 @@ pub fn rules(division: &DivisionConfig, rounds: u32) -> Rules {
         inactivity_time: division.inactivity_time,
         sentry_border: division.sentry_border,
         hide_enemy_names: division.hide_enemy_names,
+        pseudonyms: division.pseudonyms,
     }
 }
 
@@ -193,10 +194,13 @@ impl WorkServer {
         let now = now_ms / 1000;
         let mut random = Random::new(random);
 
-        // 1. One division, with probability ∝ its share among those offered with work.
+        // 1. One division, with probability ∝ its share among those offered with work. A
+        // division with pseudonyms only for clients that run them (ADR 0034): an older
+        // client would hide names as `#<index>`.
         let mut offered: Vec<Division> = Vec::new();
         for &division in &query.divisions {
             if !offered.contains(&division)
+                && (query.pseudonyms || !config.divisions.get(division).pseudonyms)
                 && self.plans.get(&division).is_some_and(|p| p.has_work())
             {
                 offered.push(division);
@@ -481,6 +485,41 @@ mod tests {
             divisions,
             slots: 4,
             twice: false,
+            pseudonyms: true,
+        }
+    }
+
+    #[test]
+    fn masked_only_for_clients_with_pseudonyms() {
+        let store = MemStore::new();
+        let mut server = WorkServer::new();
+        server.set_plan(Plan {
+            division: Division::Masked,
+            ..plan_1v1(vec![(1, 2, 3)])
+        });
+        let config = Config::default();
+        let serve = |server: &mut WorkServer, pseudonyms: bool| {
+            server
+                .serve(
+                    &store,
+                    &config,
+                    &keys(),
+                    &user(0),
+                    &WorkQuery {
+                        pseudonyms,
+                        ..query(2, vec![Division::Masked])
+                    },
+                    NOW_MS,
+                    &[1; 32],
+                )
+                .unwrap()
+        };
+        // An older client would hide names as `#<index>`.
+        assert_eq!(serve(&mut server, false), None);
+        let work = serve(&mut server, true).expect("Masked work");
+        for battle in &work.battles {
+            assert_eq!(battle.division, Division::Masked);
+            assert!(battle.rules.hide_enemy_names && battle.rules.pseudonyms);
         }
     }
 

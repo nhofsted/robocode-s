@@ -64,6 +64,7 @@ fn main() {
             inactivity_time: 450,
             sentry_border: 100,
             hide_enemy_names: false,
+            pseudonyms: false,
         },
         bots: ROBOTS.iter().map(|b| bot(b)).collect(),
         twice: false,

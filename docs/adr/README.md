@@ -34,3 +34,4 @@
 | [0030](0030-behaviour-tags.md) | Behaviour tags: what bots do in their recorded rounds, as colour on the style map |
 | [0031](0031-late-round-starts-in-every-round.md) | A late start skips turns in every round, as in classic 1.13.0 |
 | [0032](0032-masked-division.md) | Masked: 1v1 with the enemy's name hidden, ranked apart |
+| [0034](0034-pseudonyms.md) | Pseudonyms: hidden enemy names that look like real robot names |

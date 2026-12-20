@@ -196,6 +196,9 @@ pub struct WorkQuery {
     /// `twice=1`: the client runs a battle twice when told to ([`WorkBattle::twice`], §11.3);
     /// only such clients are served stage 2 verification items. Absent: false.
     pub twice: bool,
+    /// `pseudonyms=1`: the client runs battles with [`Rules::pseudonyms`] (from 0.2.11,
+    /// ADR 0034); divisions that use them are served only to such clients. Absent: false.
+    pub pseudonyms: bool,
 }
 
 impl WorkQuery {
@@ -203,12 +206,13 @@ impl WorkQuery {
     pub fn to_query(&self) -> String {
         let divisions: Vec<&str> = self.divisions.iter().map(|d| d.as_str()).collect();
         format!(
-            "engine={}&max={}&divisions={}&slots={}{}",
+            "engine={}&max={}&divisions={}&slots={}{}{}",
             self.engine,
             self.max,
             divisions.join(","),
             self.slots,
-            if self.twice { "&twice=1" } else { "" }
+            if self.twice { "&twice=1" } else { "" },
+            if self.pseudonyms { "&pseudonyms=1" } else { "" }
         )
     }
 
@@ -217,7 +221,7 @@ impl WorkQuery {
     /// `twice` optional, `1` for true).
     pub fn parse(query: &str) -> Result<WorkQuery, String> {
         let (mut engine, mut max, mut divisions, mut slots) = (None, None, None, 1);
-        let mut twice = false;
+        let (mut twice, mut pseudonyms) = (false, false);
         for pair in query.split('&').filter(|pair| !pair.is_empty()) {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             let number = |name: &str| {
@@ -230,6 +234,7 @@ impl WorkQuery {
                 "max" => max = Some(number("max")?),
                 "slots" => slots = number("slots")?,
                 "twice" => twice = value == "1" || value == "true",
+                "pseudonyms" => pseudonyms = value == "1" || value == "true",
                 "divisions" => {
                     let list = value
                         .split(',')
@@ -251,6 +256,7 @@ impl WorkQuery {
             divisions: divisions.unwrap_or_else(|| Division::LISTED.to_vec()),
             slots,
             twice,
+            pseudonyms,
         })
     }
 }
@@ -275,6 +281,10 @@ pub struct Rules {
     pub inactivity_time: u32,
     pub sentry_border: u32,
     pub hide_enemy_names: bool,
+    /// With `hide_enemy_names`: enemies get made-up robot names (ADR 0034). Served only to
+    /// clients that ask with `pseudonyms=1`; absent means false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pseudonyms: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1224,6 +1234,7 @@ mod tests {
             divisions: vec![Division::OneVsOne, Division::Melee],
             slots: 4,
             twice: false,
+            pseudonyms: false,
         };
         assert_eq!(
             query.to_query(),
@@ -1238,11 +1249,20 @@ mod tests {
             twice.to_query(),
             "engine=1&max=20&divisions=1v1,melee&slots=4&twice=1"
         );
-        assert_eq!(WorkQuery::parse(&twice.to_query()), Ok(twice));
+        assert_eq!(WorkQuery::parse(&twice.to_query()), Ok(twice.clone()));
+        let pseudonyms = WorkQuery {
+            pseudonyms: true,
+            ..twice
+        };
+        assert_eq!(
+            pseudonyms.to_query(),
+            "engine=1&max=20&divisions=1v1,melee&slots=4&twice=1&pseudonyms=1"
+        );
+        assert_eq!(WorkQuery::parse(&pseudonyms.to_query()), Ok(pseudonyms));
         let minimal = WorkQuery::parse("engine=2&max=5").unwrap();
         assert_eq!(minimal.divisions, Division::LISTED.to_vec());
         assert_eq!(minimal.slots, 1);
-        assert!(!minimal.twice);
+        assert!(!minimal.twice && !minimal.pseudonyms);
         assert!(WorkQuery::parse("max=5").is_err());
         assert!(WorkQuery::parse("engine=1&max=0").is_err());
         assert!(WorkQuery::parse("engine=1&max=5&divisions=teams").is_err());

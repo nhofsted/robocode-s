@@ -59,6 +59,7 @@ fn battle(seed: i64, bots: &[&str]) -> WorkBattle {
             inactivity_time: 450,
             sentry_border: 100,
             hide_enemy_names: false,
+            pseudonyms: false,
         },
         bots: bots.iter().map(|b| bot(b)).collect(),
         twice: false,

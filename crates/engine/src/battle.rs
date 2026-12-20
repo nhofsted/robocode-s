@@ -27,6 +27,9 @@ pub struct BattleRules {
     pub gun_cooling_rate: f64,
     pub inactivity_time: i64,
     pub hide_enemy_names: bool,
+    /// With `hide_enemy_names`: an enemy's name is a made-up robot name
+    /// (`vt.harbor.WaryHeron 1.4`, [`crate::pseudonym`]) instead of classic's `#<index>`.
+    pub pseudonyms: bool,
     pub sentry_border_size: i32,
 }
 
@@ -39,6 +42,7 @@ impl Default for BattleRules {
             gun_cooling_rate: 0.1,
             inactivity_time: 450,
             hide_enemy_names: false,
+            pseudonyms: false,
             sentry_border_size: 100,
         }
     }
@@ -704,6 +708,8 @@ pub struct Battle {
     teams: Vec<Vec<usize>>,
     contestants: Vec<Contestant>,
     next_key: u64,
+    /// Each robot's pseudonym, for `rules.pseudonyms`.
+    pseudonyms: Vec<String>,
 }
 
 impl Battle {
@@ -712,6 +718,8 @@ impl Battle {
         let mut teams: Vec<Vec<usize>> = Vec::new();
         let mut contestants = Vec::new();
         let mut robots = Vec::new();
+        let real_names: Vec<&str> = setups.iter().map(|s| s.name.as_str()).collect();
+        let pseudonyms = crate::pseudonym::pseudonyms(seed, &real_names);
         for (index, setup) in setups.into_iter().enumerate() {
             match setup.team {
                 Some(team) => {
@@ -746,6 +754,7 @@ impl Battle {
             teams,
             contestants,
             next_key: 0,
+            pseudonyms,
         }
     }
 
@@ -1341,7 +1350,7 @@ impl Battle {
     /// `BulletPeer.getNameForEvent`: hidden unless the robot is the bullet owner's teammate.
     fn bullet_name_for_event(&self, owner: usize, other: usize) -> String {
         if self.rules.hide_enemy_names && !self.is_team_mate(owner, other) {
-            anonymous_name(other)
+            self.hidden_name(other)
         } else {
             self.robots[other].setup.name.clone()
         }
@@ -1350,9 +1359,19 @@ impl Battle {
     /// `RobotPeer.getNameForEvent`: how `viewer` sees `other`.
     fn name_for_event(&self, viewer: usize, other: usize) -> String {
         if self.rules.hide_enemy_names && !self.is_team_mate(viewer, other) {
-            anonymous_name(other)
+            self.hidden_name(other)
         } else {
             self.robots[other].setup.name.clone()
+        }
+    }
+
+    /// How robots that mustn't know `other`'s name see it: classic's `#<index>`, or its
+    /// pseudonym.
+    fn hidden_name(&self, other: usize) -> String {
+        if self.rules.pseudonyms {
+            self.pseudonyms[other].clone()
+        } else {
+            anonymous_name(other)
         }
     }
 

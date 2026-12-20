@@ -90,6 +90,7 @@ fn main() {
                 inactivity_time: 450,
                 sentry_border: 100,
                 hide_enemy_names: false,
+                pseudonyms: false,
             },
             bots,
             twice: false,

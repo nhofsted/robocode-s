@@ -43,7 +43,10 @@ Battle:
   --gun-cooling-rate X   (default 0.1)
   --inactivity-time N    turns (default 450)
   --sentry-border N      sentry border size (default 100)
-  --hide-enemy-names
+  --hide-enemy-names     robots see enemies as #1, #2 (as classic)
+  --pseudonyms           robots see enemies as made-up robot names, such as
+                         vt.harbor.WaryHeron 1.4, never a real robot's (ADR 0034);
+                         implies --hide-enemy-names
   --classic              classic timing: robots that are too slow skip turns,
                          instead of the deterministic mode (ADR 0005)
   --turn-timeout MS      classic mode: time per turn (default 50)
@@ -208,6 +211,7 @@ impl Options {
                 "--inactivity-time" => o.rules.inactivity_time = number(arg, value(arg)?)?,
                 "--sentry-border" => o.rules.sentry_border_size = number(arg, value(arg)?)?,
                 "--hide-enemy-names" => o.rules.hide_enemy_names = true,
+                "--pseudonyms" => (o.rules.hide_enemy_names, o.rules.pseudonyms) = (true, true),
                 "--classic" => o.classic = true,
                 "--turn-timeout" => {
                     o.turn_timeout = Duration::from_millis(number(arg, value(arg)?)?)
@@ -667,7 +671,10 @@ mod tests {
         assert_eq!(o.rules.width, 1000);
         assert_eq!(o.rules.height, 600);
         assert!(o.rules.hide_enemy_names && o.json && !o.classic);
+        assert!(!o.rules.pseudonyms);
         assert_eq!(o.seed, Some(-7));
+        let o = Options::parse(&args("sample.Fire sample.Crazy --pseudonyms")).unwrap();
+        assert!(o.rules.hide_enemy_names && o.rules.pseudonyms);
     }
 
     #[test]

@@ -65,6 +65,7 @@ pub fn rules(battle: &TrackBattle, gun_cooling_milli: i64) -> BattleRules {
             .inactivity_time
             .unwrap_or(i64::from(rumble.inactivity_time)),
         hide_enemy_names: battle.hide_enemy_names.unwrap_or(rumble.hide_enemy_names),
+        pseudonyms: battle.pseudonyms.unwrap_or(rumble.pseudonyms),
         sentry_border_size: battle.sentry_border.unwrap_or(rumble.sentry_border as i32),
     }
 }
@@ -375,13 +376,14 @@ mod tests {
             inactivity_time: None,
             sentry_border: None,
             hide_enemy_names: None,
+            pseudonyms: None,
             robots: vec![robot("b.B", &"1".repeat(64)), robot("a.A", &"2".repeat(64))],
         };
         let r = rules(&battle, 100);
         assert_eq!((r.width, r.height, r.num_rounds), (800, 600, 35));
         assert_eq!(r.gun_cooling_rate, 0.1);
         assert_eq!((r.inactivity_time, r.sentry_border_size), (450, 100));
-        assert!(!r.hide_enemy_names);
+        assert!(!r.hide_enemy_names && !r.pseudonyms);
         assert!(unavailable(&battle).is_none());
         let other = TrackBattle {
             engine: ENGINE_VERSION + 1,

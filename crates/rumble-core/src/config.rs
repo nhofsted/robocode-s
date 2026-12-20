@@ -72,6 +72,9 @@ pub struct DivisionConfig {
     pub inactivity_time: u32,
     pub sentry_border: u32,
     pub hide_enemy_names: bool,
+    /// Hidden names are made-up robot names, not `#<index>` (ADR 0034); only clients that
+    /// run them get the division's work.
+    pub pseudonyms: bool,
 }
 
 impl DivisionConfig {
@@ -86,6 +89,7 @@ impl DivisionConfig {
             inactivity_time: 450,
             sentry_border: 100,
             hide_enemy_names: false,
+            pseudonyms: false,
         }
     }
 }
@@ -358,12 +362,14 @@ impl Default for Config {
             paused: false,
             // Shares weigh the divisions a client offers: 1v1 and melee keep theirs, so clients
             // without Masked (before 0.2.10) split as before; one with all three gives Masked
-            // 0.15 / 1.15, about 13% of its batches.
+            // 0.15 / 1.15, about 13% of its batches. Masked's names are pseudonyms (ADR 0034),
+            // so clients before 0.2.11 (no `pseudonyms=1`) don't get its work.
             divisions: PerDivision {
                 one_vs_one: DivisionConfig::with(35, 800, 600, 2, 0.7),
                 melee: DivisionConfig::with(35, 1000, 1000, 10, 0.3),
                 masked: DivisionConfig {
                     hide_enemy_names: true,
+                    pseudonyms: true,
                     ..DivisionConfig::with(35, 800, 600, 2, 0.15)
                 },
             },
@@ -430,13 +436,13 @@ mod tests {
                 "divisions": {
                     "1v1": {"rounds": 35, "width": 800, "height": 600, "robots": 2, "share": 0.7,
                             "gunCoolingRate": 0.1, "inactivityTime": 450, "sentryBorder": 100,
-                            "hideEnemyNames": false},
+                            "hideEnemyNames": false, "pseudonyms": false},
                     "melee": {"rounds": 35, "width": 1000, "height": 1000, "robots": 10, "share": 0.3,
                               "gunCoolingRate": 0.1, "inactivityTime": 450, "sentryBorder": 100,
-                              "hideEnemyNames": false},
+                              "hideEnemyNames": false, "pseudonyms": false},
                     "masked": {"rounds": 35, "width": 800, "height": 600, "robots": 2, "share": 0.15,
                                "gunCoolingRate": 0.1, "inactivityTime": 450, "sentryBorder": 100,
-                               "hideEnemyNames": true}
+                               "hideEnemyNames": true, "pseudonyms": true}
                 },
                 "weightLimits": {"nano": 250, "micro": 750, "mini": 1500},
                 "batch": {"maxBattles": {"1v1": 50, "melee": 10, "masked": 50}, "deadlineMinutes": 180},
@@ -466,6 +472,9 @@ mod tests {
         );
         assert_eq!(config.divisions.get(Division::Melee).robots, 10);
         assert!(config.divisions.get(Division::Masked).hide_enemy_names);
+        // A partial override keeps Masked's pseudonyms.
+        let shared = Config::with_overrides(&json!({"divisions": {"masked": {"share": 0.3}}}));
+        assert!(shared.unwrap().divisions.get(Division::Masked).pseudonyms);
     }
 
     #[test]
