@@ -9,7 +9,7 @@
 use crate::housekeeping::{remove_home, remove_stale_runs, robot_data_dir};
 use crate::ide;
 use crate::pool::{Pool, launch_with};
-use crate::{JavaHost, MODULE_OPENINGS, RobotLaunch, Sandbox, Transport};
+use crate::{JavaHost, MODULE_OPENINGS, RobotLaunch, Sandbox, Transport, UNSAFE_ACCESS_FLAGS};
 use robocode_s_protocol::v1::{self, client_message, server_message};
 use robocode_s_protocol::{PROTOCOL_VERSION, read_message, write_message};
 use robocode_s_server::agents::AgentListener;
@@ -487,6 +487,7 @@ fn run_describe(
     }
     crate::no_window(command)
         .args(MODULE_OPENINGS)
+        .args(UNSAFE_ACCESS_FLAGS)
         .arg("-cp")
         .arg(lib.join("*"))
         .arg("io.github.nhofsted.robocodes.compat.RobotHost")
@@ -816,7 +817,21 @@ impl Environment {
         let java = match &self.java {
             // The container has its own Java.
             _ if self.sandbox.is_container() => PathBuf::from("java"),
-            Some(java) => java.clone(),
+            Some(java) => {
+                // Robots run on Java 25: older runtimes can't load its class files and
+                // refuse the strict-math flags (ADR 0033). No `release` file: let it try.
+                match crate::jre::feature_version(java) {
+                    Some(feature) if feature < crate::jre::FEATURE => {
+                        return Err(format!(
+                            "{} is Java {feature}; robots run on Java {} or newer (leave --java \
+                             and $ROBOCODES_JAVA unset to use the pinned JRE)",
+                            java.display(),
+                            crate::jre::FEATURE
+                        ));
+                    }
+                    _ => java.clone(),
+                }
+            }
             None => crate::jre::java(&self.data).map_err(|e| format!("no Java runtime: {e}"))?,
         };
         Ok(JavaHost {

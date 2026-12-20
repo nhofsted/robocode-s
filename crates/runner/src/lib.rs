@@ -121,6 +121,10 @@ pub const MODULE_OPENINGS: [&str; 2] = [
     "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
 ];
 
+/// The robot host's protobuf uses `sun.misc.Unsafe`'s memory access, which Java 24 and later
+/// warn about on every robot's error output (JEP 498): allowed, as up to Java 23 (ADR 0033).
+pub const UNSAFE_ACCESS_FLAGS: [&str; 1] = ["--sun-misc-unsafe-memory-access=allow"];
+
 /// JVM flags for a robot host without a sandbox. On macOS it has no display either, as in
 /// a sandbox: AWT's toolkit, which classic's classes load, would make each robot's JVM an
 /// app with a Dock icon that takes the focus.
@@ -129,11 +133,13 @@ pub const PLAIN_FLAGS: [&str; 1] = ["-Djava.awt.headless=true"];
 #[cfg(not(target_os = "macos"))]
 pub const PLAIN_FLAGS: [&str; 0] = [];
 
-/// Switches Math.sin, cos, tan, atan2, exp, log, log10 and pow to StrictMath's results: their
-/// intrinsics are inexact and differ from it. The exact intrinsics (sqrt, abs, ...) stay on.
+/// Switches Math.sin, cos, tan, atan2, exp, log, log10, pow, tanh and cbrt to StrictMath's
+/// results: their intrinsics are inexact and differ from it (tanh's came with Java 24, cbrt's
+/// with 25; ADR 0033). The exact intrinsics (sqrt, abs, ...) stay on. Java before 25 refuses
+/// the names it doesn't know, so robots run on the pinned Java 25 ([`jre::FEATURE`]).
 pub const STRICT_MATH_FLAGS: [&str; 2] = [
     "-XX:+UnlockDiagnosticVMOptions",
-    "-XX:DisableIntrinsic=_dsin,_dcos,_dtan,_datan2,_dexp,_dlog,_dlog10,_dpow",
+    "-XX:DisableIntrinsic=_dsin,_dcos,_dtan,_datan2,_dexp,_dlog,_dlog10,_dpow,_dtanh,_dcbrt",
 ];
 
 /// What a robot's JVM looks like from inside, the same on every machine (ADR 0025): its
@@ -173,6 +179,7 @@ pub fn jvm_args(host: &JavaHost, launch: &RobotLaunch) -> Vec<String> {
         args.extend(PLAIN_FLAGS.map(String::from));
     }
     args.extend(MODULE_OPENINGS.map(String::from));
+    args.extend(UNSAFE_ACCESS_FLAGS.map(String::from));
     args.extend(host.properties.iter().map(RobotProperty::jvm_arg));
     if launch.deterministic {
         args.extend(STRICT_MATH_FLAGS.map(String::from));
@@ -530,7 +537,11 @@ mod tests {
         };
         let args = jvm_args(&host, &launch);
         assert!(args.contains(&STRICT_MATH_FLAGS[1].to_string()));
-        for flag in NEUTRAL_FLAGS.iter().chain(&DETERMINISTIC_FLAGS) {
+        for flag in NEUTRAL_FLAGS
+            .iter()
+            .chain(&DETERMINISTIC_FLAGS)
+            .chain(&UNSAFE_ACCESS_FLAGS)
+        {
             assert!(args.contains(&flag.to_string()), "{flag}");
         }
         assert!(args.contains(&"-Xms256m".to_string()) && args.contains(&"-Xmx256m".to_string()));

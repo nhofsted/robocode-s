@@ -25,9 +25,9 @@ Your robot compiles against `robocode.api` 1.13.0, the classic API. You need it 
 
   On Windows, `AppData` is a hidden folder: paste `%LOCALAPPDATA%\Programs\robocode-s\lib\robot-host` into Explorer's address bar (or the IDE's file dialog) to get there. `%LOCALAPPDATA%` is `C:\Users\<you>\AppData\Local`. In a macOS file dialog, Cmd+Shift+G takes a path; Finder shows the app's contents with right-click, Show Package Contents.
 
-**Java level:** compile with `--release 21`. robocode-s runs robots on a Temurin 21 JRE, so 21 is what your robot runs on: you get every language feature and library method (records, `var`, text blocks, `Math.clamp`), and a JDK 21 gives no warnings. Don't go above 21: the runtime can't load newer class files.
+**Java level:** compile with `--release 25`. robocode-s runs robots on a Temurin 25 JRE, so 25 is what your robot runs on: you get every language feature and library method (records, `var`, text blocks, `Math.clamp`), and a JDK 25 gives no warnings. Don't go above 25: the runtime can't load newer class files.
 
-The one reason for a lower level is a robot that must also run in classic Robocode or in classic RoboRumble clients: classic 1.13.0 runs on Java 8, so compile such a robot with `--release 8` (`<maven.compiler.release>8</maven.compiler.release>` in Maven, `options.release = 8` in Gradle). The compiler then holds you to Java 8: `records are not supported in -source 8` (records need 16), `cannot find symbol` on a newer method such as `Math.clamp` (21). A JDK 21 also warns that 8 is obsolete; it works. Libraries count too: a library built for a newer level raises your robot's.
+The one reason for a lower level is a robot that must also run in classic Robocode or in classic RoboRumble clients: classic 1.13.0 runs on Java 8, so compile such a robot with `--release 8` (`<maven.compiler.release>8</maven.compiler.release>` in Maven, `options.release = 8` in Gradle). The compiler then holds you to Java 8: `records are not supported in -source 8` (records need 16), `cannot find symbol` on a newer method such as `Math.clamp` (21). A current JDK also warns that 8 is obsolete; it works. Libraries count too: a library built for a newer level raises your robot's.
 
 ## 2. Build setup
 
@@ -43,14 +43,14 @@ dependencies {
     compileOnly("net.sf.robocode:robocode.api:1.13.0")
 }
 
-tasks.withType<JavaCompile> { options.release = 21 }   // classes go to build/classes/java/main
+tasks.withType<JavaCompile> { options.release = 25 }   // classes go to build/classes/java/main
 ```
 
 Maven (`pom.xml`):
 
 ```xml
 <properties>
-  <maven.compiler.release>21</maven.compiler.release>
+  <maven.compiler.release>25</maven.compiler.release>
 </properties>
 <dependencies>
   <dependency>
@@ -79,7 +79,7 @@ Recompile in the IDE and the next battle is new code. A battle already running k
 
 ## IntelliJ IDEA
 
-1. New Project, Java, build system Gradle or Maven. Use the snippets above (IDEA reads the build file; pick a JDK 21 and keep `release` at 21).
+1. New Project, Java, build system Gradle or Maven. Use the snippets above (IDEA reads the build file; pick a JDK 25 and keep `release` at 25).
 
    **Added the build file afterwards?** IDEA only reads `pom.xml` or `build.gradle.kts` in a project it created with that build system. In a plain Java project, `src/main/java` is just a folder, and nothing compiles against `robocode.api`. Right-click `pom.xml`, *Add as Maven Project* (Gradle: right-click `build.gradle.kts`, *Link Gradle Project*). You know it worked when `src/main/java` turns blue, `src/main/resources` purple, and *External Libraries* lists `robocode.api`.
 2. Write `src/main/java/jd/MyRobot.java` extending `AdvancedRobot`.
@@ -96,7 +96,7 @@ Recompile in the IDE and the next battle is new code. A battle already running k
 ## VS Code
 
 1. Install the *Extension Pack for Java* (Red Hat's Java support). Open a Gradle or Maven folder with the snippets above, or a plain folder: `Java: Create Java Project`, then add `robocode.api-1.13.0.jar` under Java Projects, Referenced Libraries.
-2. Use JDK 21 for the project and set the compiler level in the Gradle or Maven file as above; the extension follows the build file.
+2. Use JDK 25 for the project and set the compiler level in the Gradle or Maven file as above; the extension follows the build file.
 3. The output goes to `bin` (plain), `build/classes/java/main` (Gradle) or `target/classes` (Maven).
 4. A task in `.vscode/tasks.json` runs the fight:
 

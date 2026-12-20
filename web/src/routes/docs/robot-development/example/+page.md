@@ -108,7 +108,7 @@ The version comes from the build file, so there is one place to change it for a 
   <version>1.0</version>
 
   <properties>
-    <maven.compiler.release>21</maven.compiler.release>
+    <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 
@@ -168,7 +168,7 @@ dependencies {
     compileOnly("net.sf.robocode:robocode.api:1.13.0")
 }
 
-tasks.withType<JavaCompile> { options.release = 21 }
+tasks.withType<JavaCompile> { options.release = 25 }
 
 // Fills ${version} into MyRobot.properties.
 tasks.processResources {
@@ -182,7 +182,7 @@ tasks.jar { archiveFileName = "jd.MyRobot_${version}.jar" }
 
 `gradle jar` (or `./gradlew jar` with a wrapper) makes `build/libs/jd.MyRobot_1.0.jar`.
 
-Both compile for Java 21, the Java that robocode-s runs robots on, so you can use everything in it (records, `var`, text blocks, `Math.clamp`). Above 21 the runtime can't load the class files. If you want your robot to run in classic Robocode and in classic RoboRumble clients too, set the level to 8 (`<maven.compiler.release>8</maven.compiler.release>` or `options.release = 8`); the compiler then holds you to Java 8 (`records are not supported in -source 8`).
+Both compile for Java 25, the Java that robocode-s runs robots on, so you can use everything in it (records, `var`, text blocks, `Math.clamp`). Above 25 the runtime can't load the class files. If you want your robot to run in classic Robocode and in classic RoboRumble clients too, set the level to 8 (`<maven.compiler.release>8</maven.compiler.release>` or `options.release = 8`); the compiler then holds you to Java 8 (`records are not supported in -source 8`).
 
 In an IDE, open the folder as a Maven or Gradle project, so that the IDE reads the build file: otherwise `src/main/java` is just a folder, and nothing finds `robocode.api`. In IntelliJ IDEA, if you added the build file to an existing project, right-click it and choose *Add as Maven Project* (or *Link Gradle Project*); `src/main/java` turns blue when it worked ([details](/docs/ide#intellij-idea)).
 
@@ -307,7 +307,7 @@ and `gradle assemble` builds the jar. Keep the rest of the file as in step 5.
 What to know about libraries:
 
 - **Only what you use.** `minimizeJar` and `minimize()` keep the library classes your robot reaches (here 140 of commons-lang3's several hundred) and drop the rest. That matters: [codesize](/docs/robot-development/release) counts every class in the jar, the library's too, so a library can move a robot out of the nano, micro and mini classes. A library that loads its classes by reflection can lose some this way; test the jar.
-- **The library's Java level counts.** The robot runs on Java 21, so a library built for any level up to 21 works. commons-lang3 3.17 runs on Java 8, so it would also keep `MyRobot` usable in classic; a library built for Java 17 would not.
+- **The library's Java level counts.** The robot runs on Java 25, so a library built for any level up to 25 works. commons-lang3 3.17 runs on Java 8, so it would also keep `MyRobot` usable in classic; a library built for Java 17 would not.
 - **The library's license stays in the jar** (`META-INF/LICENSE.txt` and `NOTICE.txt`); the Apache license asks for that when you hand the library on.
 - **The sandbox applies to the library too:** no network, no files outside your robot's data folder.
 - **Classes named `java.*`, `javax.*`, `kotlin.*` or `robocode*` are never loaded from your jar**, so don't bundle those (Kotlin's standard library is provided).

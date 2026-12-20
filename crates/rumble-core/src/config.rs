@@ -10,6 +10,9 @@ use serde_json::Value;
 /// The engine version handed out by default (the Lambdas override it with their build's).
 pub const DEFAULT_ENGINE_VERSION: u32 = 1;
 
+/// The Java that clients before every `clientJava` release run robots on (ADR 0033).
+pub const BASE_CLIENT_JAVA: u16 = 21;
+
 /// The deterministic rules of the robot hosts the rumble ranks
 /// (`robocode_s_server::DETERMINISTIC_RULES`, which the Lambdas don't link). `GET info`
 /// reports it; a test in `rumble-client` keeps the two equal, as it does for the engine
@@ -22,6 +25,10 @@ pub const DETERMINISTIC_RULES: u32 = 5;
 pub struct Config {
     pub engine_version: u32,
     pub min_client: String,
+    /// `[[release, java], ...]`: clients from `release` on run robots on Java `java` (ADR
+    /// 0033); a client before the first, or whose release can't be read, on
+    /// [`BASE_CLIENT_JAVA`]. `GET work` gives a client only versions whose `java` it has.
+    pub client_java: Vec<(String, u16)>,
     pub paused: bool,
     pub divisions: PerDivision<DivisionConfig>,
     pub weight_limits: WeightLimits,
@@ -359,6 +366,7 @@ impl Default for Config {
         Config {
             engine_version: DEFAULT_ENGINE_VERSION,
             min_client: "0.2.0".to_string(),
+            client_java: vec![("0.2.11".to_string(), 25)],
             paused: false,
             // Shares weigh the divisions a client offers: 1v1 and melee keep theirs, so clients
             // without Masked (before 0.2.10) split as before; one with all three gives Masked
@@ -432,6 +440,7 @@ mod tests {
             json!({
                 "engineVersion": 1,
                 "minClient": "0.2.0",
+                "clientJava": [["0.2.11", 25]],
                 "paused": false,
                 "divisions": {
                     "1v1": {"rounds": 35, "width": 800, "height": 600, "robots": 2, "share": 0.7,

@@ -10,6 +10,7 @@ use crate::store::{BotItem, BotSource, BotState, VersionItem, VersionState};
 /// recording directories differ), created at 0.
 pub fn version(vid: u32, bot: &str) -> VersionItem {
     VersionItem {
+        java: None,
         vid,
         bot: bot.to_string(),
         version: format!("1.{vid}"),

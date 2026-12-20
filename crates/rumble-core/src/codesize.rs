@@ -8,8 +8,8 @@
 //! [`crate::jar`]: classic's tool counts every entry whose name ends in `.class`
 //! (case-insensitive) and also descends into nested `.jar` entries.
 
-/// The newest class file major version accepted (Java 21).
-pub const MAX_CLASS_MAJOR: u16 = 65;
+/// The newest class file major version accepted (Java 25, the pinned JRE's).
+pub const MAX_CLASS_MAJOR: u16 = 69;
 
 /// What the validation needs to know about one class file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

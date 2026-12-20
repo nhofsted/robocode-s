@@ -8,7 +8,8 @@
 use crate::fetch::Fetcher;
 use crate::github::{Github, GithubError};
 use crate::http::{
-    MAX_BODY, OAUTH_COOKIE, Request, Response, SESSION_COOKIE, client_release, compare_releases,
+    MAX_BODY, OAUTH_COOKIE, Request, Response, SESSION_COOKIE, client_java, client_release,
+    compare_releases,
     rate_limited,
 };
 use crate::limits::Limiter;
@@ -813,6 +814,7 @@ impl App {
             &self.keys,
             caller.user(),
             &query,
+            client_java(request.get("x-rumble-client"), &config.client_java),
             now_ms,
             &random,
         )?;

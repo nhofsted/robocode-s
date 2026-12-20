@@ -66,6 +66,8 @@ pub struct PlanBot {
     pub size: u64,
     /// Weight class from the codesize; a bot is in every rumble of its class and above.
     pub class: WeightClass,
+    /// The Java feature version it needs (ADR 0033).
+    pub java: u16,
 }
 
 /// What the planner needs besides the state and the configuration.
@@ -519,6 +521,11 @@ pub struct Plan {
     #[serde(default)]
     pub slot_pairs: Vec<(u32, u32)>,
     pub probation: Vec<u32>,
+    /// `[vid, java]`: the versions of `bots` that need a Java newer than
+    /// [`crate::config::BASE_CLIENT_JAVA`] (ADR 0033), sorted; the others need at most that.
+    /// `GET work` keeps them from clients on an older Java. Absent in older plans.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub java: Vec<(u32, u16)>,
 }
 
 /// Plans the next hour of `state.division` (§10.3).
@@ -586,7 +593,14 @@ pub fn plan(state: &State, config: &Config, input: &PlanInput) -> Plan {
         .collect();
     slot_pairs.sort_unstable();
     slot_pairs.dedup();
+    let mut java: Vec<(u32, u16)> = rows
+        .iter()
+        .filter(|b| b.java > crate::config::BASE_CLIENT_JAVA)
+        .map(|b| (b.vid, b.java))
+        .collect();
+    java.sort_unstable();
     Plan {
+        java,
         engine: state.engine,
         division,
         generated_at: input.generated_at.to_string(),
@@ -985,6 +999,7 @@ mod tests {
 
     fn bot(vid: u32, class: WeightClass) -> PlanBot {
         PlanBot {
+            java: 21,
             vid,
             id: format!("test.Bot{vid}"),
             version: "1.0".into(),

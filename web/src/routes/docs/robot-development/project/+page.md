@@ -11,7 +11,7 @@ A robot is a normal Java project that compiles against the classic API. With Gra
 // build.gradle.kts
 plugins { java }
 
-java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 repositories { mavenCentral() }
 
@@ -35,7 +35,7 @@ src/main/resources/jd/
 └── MyRobot.properties    robot metadata (see Packaging and release)
 ```
 
-> **Tip:** compile for Java 21 (`--release 21`), the Java robocode-s runs robots on. Only if your robot must also run in classic Robocode or in classic RoboRumble clients, compile for 8, which they run: the compiler then keeps you to Java 8 ([details](/docs/ide#1-get-the-api)).
+> **Tip:** compile for Java 25 (`--release 25`), the Java robocode-s runs robots on. Only if your robot must also run in classic Robocode or in classic RoboRumble clients, compile for 8, which they run: the compiler then keeps you to Java 8 ([details](/docs/ide#1-get-the-api)).
 
 [Using an IDE](/docs/ide) goes through IntelliJ IDEA, Eclipse and VS Code.
 

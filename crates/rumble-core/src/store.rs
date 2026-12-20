@@ -370,6 +370,10 @@ pub struct VersionItem {
     /// `llm`, `llmm` (new): the robot properties' `robot.llm` and `robot.llm.model`; `None`
     /// where the jar declares nothing.
     pub llm: Option<crate::api::Llm>,
+    /// `jv` (new): the Java feature version its classes need ([`crate::jar::JarInfo::java`],
+    /// ADR 0033); `None` for versions registered before, which all need Java 21 or older.
+    /// `GET work` gives its battles only to clients that run robots on at least that Java.
+    pub java: Option<u16>,
 }
 
 // ---- results ----
