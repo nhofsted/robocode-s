@@ -21,13 +21,13 @@ use std::time::{Duration, Instant};
 /// The digest of the pinned Temurin JRE image: the multi-arch index's (amd64 and arm64).
 macro_rules! digest {
     () => {
-        "sha256:227118764cccd3c3294617061aaa93a08309c63a395eefa83e6b35032992ea99"
+        "sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a"
     };
 }
 
 /// The pinned Temurin JRE, the release of [`crate::jre::RELEASE`] (an Ubuntu image: glibc,
 /// as the downloaded JRE is): updating the JRE means updating the tag and the digest.
-pub(crate) const IMAGE: &str = concat!("eclipse-temurin:21.0.12.1_1-jre@", digest!());
+pub(crate) const IMAGE: &str = concat!("eclipse-temurin:25.0.5.1_2-jre@", digest!());
 
 /// The same image for Podman, which wants the registry named (it won't ask which one
 /// without a terminal) and the digest alone (older ones refuse a tag beside it).

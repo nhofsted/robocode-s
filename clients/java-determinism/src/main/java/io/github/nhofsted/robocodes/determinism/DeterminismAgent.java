@@ -221,12 +221,7 @@ public final class DeterminismAgent {
     private static byte[] patchUtils(byte[] classfileBuffer) {
         try {
             ClassReader reader = new ClassReader(classfileBuffer);
-            ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS) {
-                @Override
-                protected String getCommonSuperClass(String type1, String type2) {
-                    return "java/lang/Object";
-                }
-            };
+            ClassWriter writer = new JdkClassWriter(reader);
             int[] patched = new int[1];
             reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
                 @Override
@@ -893,12 +888,7 @@ public final class DeterminismAgent {
             }
             try {
                 ClassReader reader = new ClassReader(classfileBuffer);
-                ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS) {
-                    @Override
-                    protected String getCommonSuperClass(String type1, String type2) {
-                        return "java/lang/Object"; // avoid class loading inside java.base transforms
-                    }
-                };
+                ClassWriter writer = new JdkClassWriter(reader);
                 reader.accept(new Rewriter(writer, className), 0);
                 return writer.toByteArray();
             } catch (Throwable t) {

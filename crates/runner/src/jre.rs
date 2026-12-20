@@ -9,7 +9,10 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 /// The pinned release.
-pub const RELEASE: &str = "jdk-21.0.12.1+1";
+pub const RELEASE: &str = "jdk-25.0.5.1+2";
+
+/// The pinned release's Java feature version (its `JAVA_VERSION`'s first number).
+pub const FEATURE: u32 = 25;
 
 /// What the pinned release's `release` file says it is (`IMPLEMENTOR_VERSION`).
 pub fn pinned_implementor_version() -> String {
@@ -21,20 +24,8 @@ pub fn pinned_implementor_version() -> String {
 /// on the same JVM: another build of the same version (a distribution's OpenJDK) may compile
 /// and round differently in ways that change battles.
 pub fn check_pinned(java: &Path) -> Result<(), String> {
-    let resolved = fs::canonicalize(java).map_err(|e| format!("{}: {e}", java.display()))?;
-    let home = resolved
-        .parent()
-        .and_then(Path::parent)
-        .ok_or_else(|| format!("{}: not in a Java runtime's bin/", resolved.display()))?;
-    let release = fs::read_to_string(home.join("release"))
-        .map_err(|e| format!("{}: no release file ({e})", home.display()))?;
-    let value = |key: &str| {
-        release.lines().find_map(|line| {
-            line.strip_prefix(key)
-                .and_then(|v| v.strip_prefix('='))
-                .map(|v| v.trim().trim_matches('"').to_string())
-        })
-    };
+    let release = release_file(java)?;
+    let value = |key: &str| release_value(&release, key);
     let implementor = value("IMPLEMENTOR").unwrap_or_default();
     let version = value("IMPLEMENTOR_VERSION").unwrap_or_default();
     let wanted = pinned_implementor_version();
@@ -58,6 +49,37 @@ pub fn check_pinned(java: &Path) -> Result<(), String> {
     ))
 }
 
+/// The `release` file of the Java runtime `java` is in (next to its `bin/`).
+fn release_file(java: &Path) -> Result<String, String> {
+    let resolved = fs::canonicalize(java).map_err(|e| format!("{}: {e}", java.display()))?;
+    let home = resolved
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| format!("{}: not in a Java runtime's bin/", resolved.display()))?;
+    fs::read_to_string(home.join("release"))
+        .map_err(|e| format!("{}: no release file ({e})", home.display()))
+}
+
+/// A key's value in a `release` file (`KEY="value"`), without the quotes.
+fn release_value(release: &str, key: &str) -> Option<String> {
+    release.lines().find_map(|line| {
+        line.strip_prefix(key)
+            .and_then(|v| v.strip_prefix('='))
+            .map(|v| v.trim().trim_matches('"').to_string())
+    })
+}
+
+/// The Java feature version of the runtime `java` is in (25 for `JAVA_VERSION="25.0.5.1"`,
+/// 8 for `"1.8.0_402"`), from its `release` file; `None` without one.
+pub fn feature_version(java: &Path) -> Option<u32> {
+    let version = release_value(&release_file(java).ok()?, "JAVA_VERSION")?;
+    let mut parts = version.split(['.', '_', '-', '+']);
+    match parts.next()?.parse().ok()? {
+        1 => parts.next()?.parse().ok(),
+        feature => Some(feature),
+    }
+}
+
 /// One downloadable JRE package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Package {
@@ -69,24 +91,24 @@ pub struct Package {
 pub fn package() -> Option<Package> {
     let (file, sha256) = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => (
-            "OpenJDK21U-jre_x64_linux_hotspot_21.0.12.1_1.tar.gz",
-            "2413149700df0f7d440500a84a8f764c535f21e5a5e87d38328b64eec2c5b500",
+            "OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+            "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf",
         ),
         ("linux", "aarch64") => (
-            "OpenJDK21U-jre_aarch64_linux_hotspot_21.0.12.1_1.tar.gz",
-            "14be1f35ebdbd1f6e8d57eb911a3ffb74d6d9aa255abc5daf2b1302002cf2cf2",
+            "OpenJDK25U-jre_aarch64_linux_hotspot_25.0.5.1_2.tar.gz",
+            "c6161dcfb365024fbfbcda265343d562d6f821c78dd8e7aeaeaf294893f6ff8b",
         ),
         ("macos", "x86_64") => (
-            "OpenJDK21U-jre_x64_mac_hotspot_21.0.12.1_1.tar.gz",
-            "6717ec641fd9ce0bb209ca083ee23b42202ac68cb6fcc5753496e0e4a0f41989",
+            "OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz",
+            "fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639",
         ),
         ("macos", "aarch64") => (
-            "OpenJDK21U-jre_aarch64_mac_hotspot_21.0.12.1_1.tar.gz",
-            "dec50fc6f9fcd4fe3ae8cabf5a5fa68f6afc48841f7698e468e9aa5d54beed84",
+            "OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
+            "70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5",
         ),
         ("windows", "x86_64") => (
-            "OpenJDK21U-jre_x64_windows_hotspot_21.0.12.1_1.zip",
-            "d35f31e712f0fcf6ac5a093edc90204fbff22f720ba3950bd09d331d5e621636",
+            "OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip",
+            "3260a1b9899f30ac80d737daafc053042c525249f52d066101fbf81d78d73f25",
         ),
         _ => return None,
     };
@@ -95,7 +117,7 @@ pub fn package() -> Option<Package> {
 
 fn url(package: &Package) -> String {
     format!(
-        "https://github.com/adoptium/temurin21-binaries/releases/download/{}/{}",
+        "https://github.com/adoptium/temurin25-binaries/releases/download/{}/{}",
         RELEASE.replace('+', "%2B"),
         package.file
     )
@@ -203,26 +225,45 @@ mod tests {
                 pinned_implementor_version()
             ),
         );
-        assert_eq!(pinned_implementor_version(), "Temurin-21.0.12.1+1");
+        assert_eq!(pinned_implementor_version(), "Temurin-25.0.5.1+2");
         assert_eq!(check_pinned(&pinned), Ok(()));
         // The same version of another build (a distribution's OpenJDK).
         let ubuntu = fake_java(
             "ubuntu",
-            "IMPLEMENTOR=\"Ubuntu\"\nJAVA_RUNTIME_VERSION=\"21.0.12.1+1-1-26.04.4-Ubuntu\"\n",
+            "IMPLEMENTOR=\"Ubuntu\"\nJAVA_RUNTIME_VERSION=\"25.0.5.1+2-1-26.04.1-Ubuntu\"\n",
         );
         let why = check_pinned(&ubuntu).unwrap_err();
         assert!(
-            why.contains("Ubuntu 21.0.12.1+1-1-26.04.4-Ubuntu")
-                && why.contains("Temurin-21.0.12.1+1"),
+            why.contains("Ubuntu 25.0.5.1+2-1-26.04.1-Ubuntu")
+                && why.contains("Temurin-25.0.5.1+2"),
             "{why}"
         );
         // Another Temurin release.
         let older = fake_java(
             "older",
-            "IMPLEMENTOR=\"Eclipse Adoptium\"\nIMPLEMENTOR_VERSION=\"Temurin-21.0.4+7\"\n",
+            "IMPLEMENTOR=\"Eclipse Adoptium\"\nIMPLEMENTOR_VERSION=\"Temurin-21.0.12.1+1\"\n",
         );
         assert!(check_pinned(&older).is_err());
         assert!(check_pinned(Path::new("/no/such/java")).is_err());
+    }
+
+    #[test]
+    fn feature_versions_come_from_the_release_file() {
+        assert!(RELEASE.starts_with(&format!("jdk-{FEATURE}.")));
+        for (version, feature) in [
+            ("25.0.5.1", Some(25)),
+            ("21.0.12.1", Some(21)),
+            ("24", Some(24)),
+            ("1.8.0_402", Some(8)),
+            ("x", None),
+        ] {
+            let java = fake_java(
+                &format!("feature-{version}"),
+                &format!("JAVA_VERSION=\"{version}\"\n"),
+            );
+            assert_eq!(feature_version(&java), feature, "{version}");
+        }
+        assert_eq!(feature_version(Path::new("/no/such/java")), None);
     }
 
     #[test]
@@ -237,7 +278,7 @@ mod tests {
     fn this_platform_has_a_pinned_package() {
         let p = package().expect("CI platforms have a pinned JRE");
         assert_eq!(p.sha256.len(), 64);
-        assert!(url(&p).contains("jdk-21.0.12.1%2B1"));
+        assert!(url(&p).contains("jdk-25.0.5.1%2B2"));
     }
 
     /// Downloads the real JRE; only with ROBOCODES_TEST_DOWNLOAD set (about 50 MB).
@@ -253,7 +294,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("21.0.12"),
+            String::from_utf8_lossy(&output.stderr).contains("25.0.5"),
             "{output:?}"
         );
         let _ = fs::remove_dir_all(&dir);

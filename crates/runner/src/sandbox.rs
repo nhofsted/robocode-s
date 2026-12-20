@@ -106,7 +106,7 @@ impl Sandbox {
             #[cfg(windows)]
             Self::Os => "os (AppContainer, Job Object)".into(),
             Self::Docker | Self::Podman => {
-                format!("{} (eclipse-temurin 21.0.12.1, no network)", self.name())
+                format!("{} (eclipse-temurin 25.0.5.1, no network)", self.name())
             }
             _ => self.name().into(),
         }

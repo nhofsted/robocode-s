@@ -96,12 +96,7 @@ final class IdentityHashes {
     /** {@code Enum.hashCode()}: {@code System.identityHashCode(this)} becomes the hook. */
     static byte[] patchEnum(byte[] classfileBuffer) {
         ClassReader reader = new ClassReader(classfileBuffer);
-        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS) {
-            @Override
-            protected String getCommonSuperClass(String type1, String type2) {
-                return "java/lang/Object"; // no class loading inside java.base transforms
-            }
-        };
+        ClassWriter writer = new JdkClassWriter(reader);
         int[] patched = new int[1];
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override
@@ -148,12 +143,7 @@ final class IdentityHashes {
      */
     static byte[] patchHashCalls(byte[] classfileBuffer) {
         ClassReader reader = new ClassReader(classfileBuffer);
-        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS) {
-            @Override
-            protected String getCommonSuperClass(String type1, String type2) {
-                return "java/lang/Object"; // no class loading inside java.base transforms
-            }
-        };
+        ClassWriter writer = new JdkClassWriter(reader);
         int[] patched = new int[1];
         reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
             @Override

@@ -230,9 +230,10 @@ fn validate_inner(
     let mut problems = Vec::new();
     match codesize::parse_class(main) {
         Ok(info) if info.major > MAX_CLASS_MAJOR => problems.push(format!(
-            "{path} is compiled for class file version {} (Java {}); the newest supported is {MAX_CLASS_MAJOR} (Java 21)",
+            "{path} is compiled for class file version {} (Java {}); the newest supported is {MAX_CLASS_MAJOR} (Java {})",
             info.major,
-            info.major.saturating_sub(44)
+            info.major.saturating_sub(44),
+            MAX_CLASS_MAJOR - 44
         )),
         Ok(_) => {}
         Err(why) => problems.push(format!("{path}: {why}")),
@@ -247,9 +248,10 @@ fn validate_inner(
     for (name, data) in &classes {
         match codesize::parse_class(data) {
             Ok(info) if info.major > MAX_CLASS_MAJOR => problems.push(format!(
-                "{name} is compiled for class file version {} (Java {}); the newest supported is {MAX_CLASS_MAJOR} (Java 21)",
+                "{name} is compiled for class file version {} (Java {}); the newest supported is {MAX_CLASS_MAJOR} (Java {})",
                 info.major,
-                info.major.saturating_sub(44)
+                info.major.saturating_sub(44),
+                MAX_CLASS_MAJOR - 44
             )),
             Ok(info) => total += u64::from(info.code_size),
             Err(why) => problems.push(format!("{name}: {why}")),
@@ -925,9 +927,15 @@ mod tests {
     #[test]
     fn too_new_class_files() {
         let mut files = good_files();
-        files[0].1 = class_with_code(100, 66);
+        files[0].1 = class_with_code(100, 70);
         let e = errors(&files);
-        assert!(e[0].contains("version 66 (Java 22)"), "{e:?}");
+        assert!(
+            e[0].contains("version 70 (Java 26); the newest supported is 69 (Java 25)"),
+            "{e:?}"
+        );
+        // Java 25 itself is accepted.
+        files[0].1 = class_with_code(100, 69);
+        assert!(validate(&build_vec(&files), &Config::default()).is_ok());
     }
 
     #[test]
