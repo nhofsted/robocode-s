@@ -27,7 +27,8 @@ robocode-s battle jd.MyRobot*,sample.Walls --jar build/classes/java/main --seed 
 | `--gun-cooling-rate X` | Default 0.1. |
 | `--inactivity-time N` | Turns (default 450). |
 | `--sentry-border N` | Sentry border size (default 100). |
-| `--hide-enemy-names` | Hide enemy names from robots. |
+| `--hide-enemy-names` | Hide enemy names from robots: they see `#1`, `#2`, as in classic Robocode. |
+| `--pseudonyms` | Hide enemy names behind made-up robot names, such as `vt.harbor.WaryHeron 1.4`, that are never a real robot's. Implies `--hide-enemy-names`. |
 | `--classic` | Classic timing: robots that are too slow skip turns by the clock, instead of [deterministic mode](/docs/robot-development/deterministic-mode). |
 | `--turn-timeout MS` | With `--classic`: time per turn (default 50). |
 

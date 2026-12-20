@@ -17,6 +17,7 @@ pub mod battle;
 pub mod commands;
 pub mod events;
 mod java;
+mod pseudonym;
 pub mod rules;
 pub mod stats;
 pub mod utils;

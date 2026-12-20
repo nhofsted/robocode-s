@@ -496,7 +496,17 @@ pub(super) fn rules_rows(ui: &mut egui::Ui, rules: &mut Rules) {
         .on_hover_text("How far into the battlefield a sentry robot's border reaches");
     ui.end_row();
     ui.label("Enemy names");
-    ui.checkbox(&mut rules.hide_enemy_names, "Hide them from the robots");
+    ui.vertical(|ui| {
+        ui.checkbox(&mut rules.hide_enemy_names, "Hide them from the robots");
+        ui.add_enabled_ui(rules.hide_enemy_names, |ui| {
+            ui.checkbox(&mut rules.pseudonyms, "As made-up robot names")
+                .on_hover_text(
+                    "Robots see an enemy as a name like vt.harbor.WaryHeron 1.4, made up for \
+                     the battle and never a real robot's, instead of classic's #1. Some \
+                     robots crash on a name without a package.",
+                );
+        });
+    });
     ui.end_row();
 }
 

@@ -223,6 +223,7 @@ pub fn rules(h: &Value) -> BattleRules {
         gun_cooling_rate: number(&h["gunCoolingRate"]),
         inactivity_time: h["inactivityTime"].as_i64().unwrap_or(450),
         hide_enemy_names: h["hideEnemyNames"].as_bool().unwrap_or(false),
+        pseudonyms: false,
         sentry_border_size: h["sentryBorderSize"].as_i64().unwrap_or(100) as i32,
     }
 }

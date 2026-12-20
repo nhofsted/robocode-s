@@ -259,6 +259,8 @@ pub struct Rules {
     /// Turns without damage before the robots lose energy.
     pub inactivity_time: i64,
     pub hide_enemy_names: bool,
+    /// With `hide_enemy_names`: made-up robot names instead of `#<index>` (ADR 0033).
+    pub pseudonyms: bool,
     pub sentry_border: i32,
 }
 
@@ -269,6 +271,7 @@ impl Default for Rules {
             gun_cooling_rate: rules.gun_cooling_rate,
             inactivity_time: rules.inactivity_time,
             hide_enemy_names: rules.hide_enemy_names,
+            pseudonyms: rules.pseudonyms,
             sentry_border: rules.sentry_border_size,
         }
     }
@@ -589,6 +592,7 @@ mod tests {
                 gun_cooling_rate: 0.2,
                 inactivity_time: 900,
                 hide_enemy_names: true,
+                pseudonyms: true,
                 sentry_border: 150,
             },
             start_paused: true,

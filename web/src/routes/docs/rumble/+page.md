@@ -17,7 +17,7 @@ The robocode-s rumble is a continuously running league. Every bot fights every o
 
 These are classic RoboRumble's settings, *initial* for now.
 
-**Masked** is 1v1 with the enemy's name hidden from the robots (classic's `hideEnemyNames`): a robot sees its opponent as `#0` or `#1`, in scans, hits and deaths alike. Lists of opponents to shield against, data shipped for named opponents and other special cases by name don't work there, so it ranks what a bot does when it doesn't know who it fights. Every 1v1 bot is in Masked too; there is nothing to enter. Masked battles aren't recorded for replays yet.
+**Masked** is 1v1 with the enemy's name hidden from the robots: a robot sees its opponent under a made-up robot name, such as `vt.harbor.WaryHeron 1.4`, in scans, hits and deaths alike. The name is new in every battle and is never a real robot's, nor contains one. (Classic's `hideEnemyNames` shows `#1` instead, which crashes robots that expect a package in a name.) Lists of opponents to shield against, data shipped for named opponents and other special cases by name don't work there, so it ranks what a bot does when it doesn't know who it fights. Every 1v1 bot is in Masked too; there is nothing to enter. Masked battles aren't recorded for replays yet.
 
 1v1, Masked and melee also have **weight-class rumbles** for small bots, by codesize (the bytecode size of the robot's classes): **mini** under 1500 bytes, **micro** under 750, **nano** under 250. A nano bot appears in the nano, micro, mini and general rankings; in each, it is ranked only against the bots of that class.
 

@@ -21,6 +21,8 @@ const GUN_COOLING: &str = "robocode.battle.gunCoolingRate";
 const INACTIVITY: &str = "robocode.battle.rules.inactivityTime";
 const HIDE_NAMES: &str = "robocode.battle.hideEnemyNames";
 const SENTRY_BORDER: &str = "robocode.battle.sentryBorderSize";
+/// robocode-s's own (ADR 0033): classic ignores it, and it is written only when set.
+const PSEUDONYMS: &str = "robocodes.battle.pseudonyms";
 const ROBOTS: &str = "robocode.battle.selectedRobots";
 
 /// Reads a `.battle` file's text; rules it doesn't set keep their value in `rules`.
@@ -40,6 +42,7 @@ pub fn parse(text: &str, mut rules: BattleRules) -> Result<BattleFile, String> {
             GUN_COOLING => rules.gun_cooling_rate = number(&key, value)?,
             INACTIVITY => rules.inactivity_time = number(&key, value)?,
             HIDE_NAMES => rules.hide_enemy_names = value.eq_ignore_ascii_case("true"),
+            PSEUDONYMS => rules.pseudonyms = value.eq_ignore_ascii_case("true"),
             SENTRY_BORDER => rules.sentry_border_size = number(&key, value)?,
             ROBOTS => {
                 robots = value
@@ -66,7 +69,7 @@ pub fn parse(text: &str, mut rules: BattleRules) -> Result<BattleFile, String> {
 pub fn write(battle: &BattleFile) -> String {
     let r = &battle.rules;
     let robots = battle.robots.join(",");
-    let lines = [
+    let mut lines = vec![
         "#Battle Properties".to_string(),
         format!("{WIDTH}={}", r.width),
         format!("{HEIGHT}={}", r.height),
@@ -77,6 +80,9 @@ pub fn write(battle: &BattleFile) -> String {
         format!("{SENTRY_BORDER}={}", r.sentry_border_size),
         format!("{ROBOTS}={}", escape(&robots)),
     ];
+    if r.pseudonyms {
+        lines.insert(lines.len() - 1, format!("{PSEUDONYMS}=true"));
+    }
     lines.join("\n") + "\n"
 }
 
@@ -206,12 +212,19 @@ mod tests {
                 gun_cooling_rate: 0.15,
                 inactivity_time: 600,
                 hide_enemy_names: true,
+                pseudonyms: false,
                 sentry_border_size: 120,
             },
             robots: vec!["sample.Fire".into(), "a.B 1.0".into(), "sample.Fire".into()],
         };
         let text = write(&battle);
         assert!(text.contains("robocode.battle.selectedRobots=sample.Fire,a.B 1.0,sample.Fire"));
+        assert!(!text.contains(PSEUDONYMS), "only written when set");
+        assert_eq!(parse(&text, BattleRules::default()).unwrap(), battle);
+        let mut battle = battle;
+        battle.rules.pseudonyms = true;
+        let text = write(&battle);
+        assert!(text.contains("robocodes.battle.pseudonyms=true\n"));
         assert_eq!(parse(&text, BattleRules::default()).unwrap(), battle);
     }
 }

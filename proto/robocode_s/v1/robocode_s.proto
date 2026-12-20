@@ -157,6 +157,8 @@ message BattleRules {
   int32 sentry_border_size = 7;
   // Deterministic mode (ADR 0005): no timing-based skipped turns.
   bool deterministic = 8;
+  // With hide_enemy_names: enemies get made-up robot names, not "#<index>" (1.3, ADR 0033).
+  bool pseudonyms = 9;
 }
 
 // A robot's fixed description (classic's RobotStatics).

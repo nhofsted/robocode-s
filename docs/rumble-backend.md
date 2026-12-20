@@ -54,9 +54,9 @@ All tunables are one struct, `rumble_core::Config`, with the defaults below in c
 | `engineVersion` | `ENGINE_VERSION` of the Lambda build | The engine version being ranked and handed out. Changing it starts the new version's pairings (§10.6). |
 | `minClient` | `"0.2.0"` | Oldest client release accepted (semver; `X-Rumble-Client`). |
 | `paused` | `false` | Work requests get 204 (results are still accepted). |
-| `divisions.1v1` | rounds 35, field 800×600, robots 2, share 0.7 | Battle rules per division; `gunCoolingRate` 0.1, `inactivityTime` 450, `sentryBorder` 100, `hideEnemyNames` false but in Masked. |
+| `divisions.1v1` | rounds 35, field 800×600, robots 2, share 0.7 | Battle rules per division; `gunCoolingRate` 0.1, `inactivityTime` 450, `sentryBorder` 100, `hideEnemyNames` and `pseudonyms` false but in Masked. |
 | `divisions.melee` | rounds 35, field 1000×1000, robots 10, share 0.3 | |
-| `divisions.masked` | as 1v1, `hideEnemyNames` true, share 0.15 | ADR 0032. Shares weigh the divisions a client offers: with all three, about 61% 1v1, 13% Masked, 26% melee; without Masked, 70% and 30% as before. Other per-division settings: `maxBattles` 50, `priorVariance` 16, `opponentVariance` 625, `minHourly` 50; `sync.lists.masked` is empty. |
+| `divisions.masked` | as 1v1, `hideEnemyNames` and `pseudonyms` true, share 0.15 | ADR 0032, ADR 0033 (pseudonyms: only clients that send `pseudonyms=1` get Masked work). Shares weigh the divisions a client offers: with all three, about 61% 1v1, 13% Masked, 26% melee; without Masked, 70% and 30% as before. Other per-division settings: `maxBattles` 50, `priorVariance` 16, `opponentVariance` 625, `minHourly` 50; `sync.lists.masked` is empty. |
 | `weightLimits` | nano 250, micro 750, mini 1500 | Codesize must be **below** the limit. |
 | `batch.maxBattles` | 1v1 50, melee 10 | Per work request. |
 | `batch.deadlineMinutes` | 180 | Results after the deadline are refused. |
@@ -104,7 +104,7 @@ All tunables are one struct, `rumble_core::Config`, with the defaults below in c
 - **Bot id:** fully qualified class name without version (`jk.mega.DrussGT`), as in `rumble-data.md`. Allowed characters `[A-Za-z0-9_$.]`, at most 100.
 - **Version:** the robot's `robot.version` property, 1–40 printable ASCII characters, no `,` (classic's participant format).
 - **vid:** a `u32` per bot version, allocated from a counter item (§9.2). All internal keys, records and state use vids; files and API responses show bot id and version as well. Base 36 in DynamoDB keys (`vid36`).
-- **Division:** `1v1`, `melee`, `masked` (later `teams`, `twinduel`). Pairings, battles and recordings belong to a division. **Masked** (ADR 0032) is 1v1 with `hideEnemyNames`; it isn't listed: a version's `dv` holds only listed divisions (`1v1`, `melee`), and Masked's members are 1v1's. Submissions, imports and the sync never put `masked` in `dv`; probation runs in the listed divisions; Masked keeps no recordings yet. Division codes in binary forms: 1v1 0, melee 1, masked 2. **Rumble id:** division plus `-mini`/`-micro`/`-nano` (`types.ts`). A battle belongs to a division; it counts in each rumble both bots are members of.
+- **Division:** `1v1`, `melee`, `masked` (later `teams`, `twinduel`). Pairings, battles and recordings belong to a division. **Masked** (ADR 0032) is 1v1 with `hideEnemyNames`, enemies named by pseudonyms (ADR 0033); it isn't listed: a version's `dv` holds only listed divisions (`1v1`, `melee`), and Masked's members are 1v1's. Submissions, imports and the sync never put `masked` in `dv`; probation runs in the listed divisions; Masked keeps no recordings yet. Division codes in binary forms: 1v1 0, melee 1, masked 2. **Rumble id:** division plus `-mini`/`-micro`/`-nano` (`types.ts`). A battle belongs to a division; it counts in each rumble both bots are members of.
 - **User id (`uid`):** `g<GitHub numeric id>` (`g583231`): stable when the login changes.
 - **Engine version `E`:** prefix of every key that holds results, so versions are never mixed (O14).
 
@@ -188,9 +188,9 @@ Auth column: `-` none, `T` upload token or session, `S` session cookie only (bro
 
 `divisions` lists the listed divisions only: clients up to 0.2.9 refuse an info with a division they don't know (0.2.10 and later skip one).
 
-#### `GET work?engine=<E>&max=<n>&divisions=1v1,melee&slots=<n>&twice=1`
+#### `GET work?engine=<E>&max=<n>&divisions=1v1,melee&slots=<n>&twice=1&pseudonyms=1`
 
-`max`: battles wanted (1..`batch.maxBattles` of the division; the client asks for about 20 minutes of work, §13.3). `slots`: the client's parallel battle slots (melee battles need `slots ≥ 1` of 10 JVMs; informational). `twice=1` (optional, added 2026-11-08): the client runs a battle with `twice` twice (§11.3); only such clients are served stage 2 verification items, others skip them in the queue. Response 200:
+`max`: battles wanted (1..`batch.maxBattles` of the division; the client asks for about 20 minutes of work, §13.3). `slots`: the client's parallel battle slots (melee battles need `slots ≥ 1` of 10 JVMs; informational). `twice=1` (optional, added 2026-11-08): the client runs a battle with `twice` twice (§11.3); only such clients are served stage 2 verification items, others skip them in the queue. `pseudonyms=1` (optional, added 2026-12-20, client 0.2.11): the client runs `rules.pseudonyms` battles; a division whose config has `pseudonyms` (Masked) is served only to such clients, others are served as if they hadn't offered it (ADR 0033). Response 200:
 
 ```json
 {"batch": "<batch token>", "batchId": "b-01JB2...", "engineVersion": 1,
@@ -207,6 +207,7 @@ Auth column: `-` none, `T` upload token or session, `S` session cookie only (bro
 
 - `data` (reserved, always `null` in M4): a later server-held data snapshot per bot (`{"sha256", "size", "url"}`, a zip of the robot's data folder) that the client copies in before the battle. Clients of M4 refuse a battle whose `data` isn't `null` (they report it `notRun`), so the feature can be added without misrunning battles.
 - `kind`: `normal`, `verify` (a re-run of someone's battle, §11), `probation` (a new version's battles, §12.3), `watch` (deferred after M6, #113). Robot order in `bots` is the battle's robot order (the server randomizes it).
+- `rules.pseudonyms` (absent when false): hidden names are pseudonyms (ADR 0033); true in Masked.
 - `twice` (absent when false): a stage 2 `verify` battle. The client runs it twice with the same seed and reports the second run's battle hash as `repeatHash` (§11.3). Only sent to clients that asked with `twice=1`.
 - 204 with `Retry-After` when `paused`, or when no division the client offers has two active bots. Otherwise there is always work (no cap, §10).
 - 409 `engine_mismatch` if `engine` isn't `engineVersion`.

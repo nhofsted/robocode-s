@@ -55,6 +55,8 @@ pub struct TrackBattle {
     pub sentry_border: Option<i32>,
     #[serde(default)]
     pub hide_enemy_names: Option<bool>,
+    #[serde(default)]
+    pub pseudonyms: Option<bool>,
     /// In battle order: the track's robot `i` is `robots[i]`.
     pub robots: Vec<TrackRobot>,
 }
