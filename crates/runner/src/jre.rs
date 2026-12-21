@@ -7,6 +7,9 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use crate::housekeeping::process_running;
 
 /// The pinned release.
 pub const RELEASE: &str = "jdk-25.0.5.1+2";
@@ -139,21 +142,65 @@ pub fn java(data_dir: &Path) -> io::Result<PathBuf> {
     if let Some(java) = find_java(&dir) {
         return Ok(java);
     }
+    // One download per process: the GUI lists robots and starts the rumble at the same time.
+    static INSTALLING: Mutex<()> = Mutex::new(());
+    let _installing = INSTALLING.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(java) = find_java(&dir) {
+        return Ok(java);
+    }
     let bytes = download(&url(&package))?;
     verify(&bytes, package.sha256)?;
-    let staging = data_dir.join("jre").join(format!("{RELEASE}.partial"));
+    install(&dir, |staging| {
+        if package.file.ends_with(".zip") {
+            zip::ZipArchive::new(io::Cursor::new(bytes))
+                .and_then(|mut z| z.extract(staging))
+                .map_err(io::Error::other)
+        } else {
+            tar::Archive::new(flate2::read::GzDecoder::new(bytes.as_slice())).unpack(staging)
+        }
+    })
+}
+
+/// Unpacks a JRE into `dir` and returns its `java`. It is unpacked next to `dir`, in a folder
+/// of this process's own, and renamed when complete. Another process may install the same JRE
+/// meanwhile: then that one is used. A `dir` without a `java` (a damaged install) is replaced.
+fn install(dir: &Path, unpack: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<PathBuf> {
+    let partial = format!("{}.partial", dir.file_name().unwrap().to_string_lossy());
+    let staging = dir.with_file_name(format!("{partial}-{}", std::process::id()));
+    remove_stale_partials(dir.parent().unwrap(), &partial);
     let _ = fs::remove_dir_all(&staging);
-    fs::create_dir_all(&staging)?;
-    if package.file.ends_with(".zip") {
-        zip::ZipArchive::new(io::Cursor::new(bytes))
-            .and_then(|mut z| z.extract(&staging))
-            .map_err(io::Error::other)?;
-    } else {
-        tar::Archive::new(flate2::read::GzDecoder::new(bytes.as_slice())).unpack(&staging)?;
+    let installed = fs::create_dir_all(&staging)
+        .and_then(|()| unpack(&staging))
+        .and_then(|()| {
+            if find_java(dir).is_none() && dir.exists() {
+                fs::remove_dir_all(dir)?;
+            }
+            fs::rename(&staging, dir)
+        });
+    if installed.is_err() {
+        let _ = fs::remove_dir_all(&staging);
     }
-    fs::rename(&staging, &dir)?;
-    find_java(&dir)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no java in the downloaded JRE"))
+    match (find_java(dir), installed) {
+        (Some(java), _) => Ok(java),
+        (None, Err(e)) => Err(e),
+        (None, Ok(())) => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no java in the downloaded JRE",
+        )),
+    }
+}
+
+/// Removes the folders `<partial>-<pid>` in `parent` that a killed process left behind.
+fn remove_stale_partials(parent: &Path, partial: &str) {
+    for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let pid = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(partial)?.strip_prefix('-')?.parse().ok());
+        if pid.is_some_and(|pid| !process_running(pid)) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 fn download(url: &str) -> io::Result<Vec<u8>> {
@@ -264,6 +311,44 @@ mod tests {
             assert_eq!(feature_version(&java), feature, "{version}");
         }
         assert_eq!(feature_version(Path::new("/no/such/java")), None);
+    }
+
+    /// Unpacks a fake JRE whose `java` has `content`.
+    fn unpack_fake(staging: &Path, content: &str) -> io::Result<()> {
+        let bin = staging.join("jdk-jre").join("bin");
+        fs::create_dir_all(&bin)?;
+        fs::write(
+            bin.join(if cfg!(windows) { "java.exe" } else { "java" }),
+            content,
+        )
+    }
+
+    #[test]
+    fn installing_copes_with_what_is_there() {
+        let parent =
+            std::env::temp_dir().join(format!("robocode-s-jre-install-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&parent);
+        let dir = parent.join("jdk-25");
+        let read = |java: PathBuf| fs::read_to_string(java).unwrap();
+        // A damaged install (no java) is replaced.
+        fs::create_dir_all(dir.join("jdk-jre").join("lib")).unwrap();
+        let java = install(&dir, |s| unpack_fake(s, "first")).unwrap();
+        assert_eq!(read(java), "first");
+        assert!(!dir.join("jdk-jre").join("lib").exists());
+        // Another process installs it while this one unpacks: that one stays.
+        fs::remove_dir_all(&dir).unwrap();
+        let java = install(&dir, |s| {
+            unpack_fake(&dir, "theirs")?;
+            unpack_fake(s, "ours")
+        })
+        .unwrap();
+        assert_eq!(read(java), "theirs");
+        // A failed unpack says why, and nothing partial stays behind.
+        fs::remove_dir_all(&dir).unwrap();
+        let e = install(&dir, |_| Err(io::Error::other("disk full"))).unwrap_err();
+        assert_eq!(e.to_string(), "disk full");
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        fs::remove_dir_all(&parent).unwrap();
     }
 
     #[test]
