@@ -1,6 +1,6 @@
 # 0036. After an engine change, the old results fade out
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-30
 
 ## Context
