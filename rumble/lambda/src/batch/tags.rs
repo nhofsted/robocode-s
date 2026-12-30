@@ -19,7 +19,7 @@
 //!
 //! Reads: no table reads; the ranked bots' index files and the tracks, both by parallel GETs.
 
-use super::{Batch, json_bytes};
+use super::{Batch, json_bytes, previous};
 use crate::s3::{Bucket, Fetched};
 use robocode_s_replay::decode;
 use robocode_s_replay::style::{self, DUELS_VERSION, Duel, FEATURES_VERSION, Features, Profile};
@@ -92,7 +92,8 @@ pub fn run(batch: &Batch, config: &Config) -> Result<TagsReport, String> {
         };
         let file: OneVsOneFile = serde_json::from_slice(&bytes)
             .map_err(|e| format!("{}: {e}", index_key(division, &row.id)))?;
-        if file.engine == engine && file.version == row.version {
+        // Recordings of the previous engine version show the same behaviour (ADR 0036).
+        if previous::engines(engine).any(|e| e == file.engine) && file.version == row.version {
             picks.insert(row.id.clone(), pick(&file));
             for Pairing {
                 dir,
@@ -113,8 +114,7 @@ pub fn run(batch: &Batch, config: &Config) -> Result<TagsReport, String> {
 
     // Features of the tracks: cached, or read now.
     let key = cache_key(engine, division);
-    let mut cache: FeatureCache = batch
-        .read_json(Bucket::State, &key)?
+    let mut cache: FeatureCache = previous::read_json(batch, engine, |e| cache_key(e, division))?
         .filter(|c: &FeatureCache| c.features_version == FEATURES_VERSION)
         .unwrap_or_default();
     cache.features_version = FEATURES_VERSION;
@@ -251,10 +251,10 @@ fn scan_duels<'a>(
     report: &mut TagsReport,
 ) -> Result<Vec<Counted<'a>>, String> {
     let key = duels_key(engine, Division::OneVsOne);
-    let mut cache: DuelCache = batch
-        .read_json(Bucket::State, &key)?
-        .filter(|c: &DuelCache| c.duels_version == DUELS_VERSION)
-        .unwrap_or_default();
+    let mut cache: DuelCache =
+        previous::read_json(batch, engine, |e| duels_key(e, Division::OneVsOne))?
+            .filter(|c: &DuelCache| c.duels_version == DUELS_VERSION)
+            .unwrap_or_default();
     cache.duels_version = DUELS_VERSION;
     cache.pairings.retain(|dir, _| recorded.contains_key(dir));
 

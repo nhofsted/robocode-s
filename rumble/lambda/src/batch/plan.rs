@@ -8,7 +8,7 @@
 //! work. Users seen in the log are added to `state/users.json` (before the states, so a
 //! rerun adds them again at worst).
 
-use super::{Batch, Pace, READ_RATE, read_units};
+use super::{Batch, Pace, READ_RATE, previous, read_units};
 use crate::routes::plan_key;
 use crate::s3::{Bucket, Fetched};
 use rumble_core::Config;
@@ -76,7 +76,8 @@ fn log_items_bytes(items: &[LogItem]) -> usize {
         .sum()
 }
 
-/// The newest snapshot of a rumble: today's, else yesterday's.
+/// The newest snapshot of a rumble: today's, else yesterday's, else the previous engine
+/// version's (ADR 0036).
 pub fn latest_snapshot(
     batch: &Batch,
     engine: u32,
@@ -84,13 +85,13 @@ pub fn latest_snapshot(
     now: u64,
 ) -> Result<Option<Snapshot>, String> {
     let today = date_of(now);
-    for date in [Some(today.clone()), shift_date(&today, -1)]
-        .into_iter()
-        .flatten()
-    {
-        let key = snapshot_key(engine, &rumble.to_string(), &date);
-        if let Some(snapshot) = batch.read_json::<Snapshot>(Bucket::State, &key)? {
-            return Ok(Some(snapshot));
+    let dates = [Some(today.clone()), shift_date(&today, -1)];
+    for engine in previous::engines(engine) {
+        for date in dates.iter().flatten() {
+            let key = snapshot_key(engine, &rumble.to_string(), date);
+            if let Some(snapshot) = batch.read_json::<Snapshot>(Bucket::State, &key)? {
+                return Ok(Some(snapshot));
+            }
         }
     }
     Ok(None)
@@ -116,6 +117,16 @@ pub(crate) fn load_state(
         }
         _ => Ok(State::new(engine, division, initial_done(now))),
     }
+}
+
+fn put_state(batch: &Batch, state: &State) -> Result<(), String> {
+    batch.objects().put(
+        Bucket::State,
+        &state_key(state.engine, state.division),
+        &state.to_bytes(),
+        "application/octet-stream",
+        None,
+    )
 }
 
 fn ignore_condition(result: Result<(), StoreError>) -> Result<(), String> {
@@ -172,6 +183,43 @@ pub fn run_states(batch: &Batch, config: &Config) -> Result<Planned, String> {
         last_hour = fold_hour(&mut [], hour, &items).battles;
     }
 
+    // The previous engine version's states go under them (ADR 0036). Until a division has
+    // moved, its old state goes on folding the old log, for late corrections; each is its
+    // own cursor.
+    let mut moved = previous::read_moved(batch, engine)?;
+    let mut bases = Vec::new();
+    for division in Division::ALL {
+        bases.extend(previous::load(batch, engine, division)?);
+    }
+    let (done, mut folding): (Vec<State>, Vec<State>) = bases
+        .into_iter()
+        .partition(|b| moved.finished.contains(b.division.as_str()));
+    let hours = folding
+        .iter()
+        .map(|b| b.done)
+        .min()
+        .map_or_else(Vec::new, |done| hours_to_fold(done, now));
+    for &hour in &hours {
+        let items = store
+            .query_log(folding[0].engine, hour)
+            .map_err(|e| e.to_string())?;
+        pace.take(read_units(log_items_bytes(&items)));
+        let folded = fold_hour(&mut folding, hour, &items);
+        users.uids.extend(folded.uids);
+        for error in folded.errors {
+            println!("ERROR {error}");
+        }
+    }
+    if !hours.is_empty() {
+        for base in &folding {
+            put_state(batch, base)?;
+        }
+    }
+    for base in done.into_iter().chain(folding) {
+        let finished = moved.finished.contains(base.division.as_str());
+        states[division_index(base.division)].set_base(base, finished);
+    }
+
     // 2. Versions; retired, removed and failed ones leave the states.
     let versions = store.list_versions().map_err(|e| e.to_string())?;
     let dropped = dropped_versions(&versions);
@@ -189,9 +237,17 @@ pub fn run_states(batch: &Batch, config: &Config) -> Result<Planned, String> {
         }
     }
     let generated_at = rfc3339(now);
-    for state in &states {
+    for state in &mut states {
         let division = state.division;
         let (bots, probation) = plan_bots(&versions, division);
+        if state.moving() && !state.waits_for(&bots.iter().map(|b| b.vid).collect()) {
+            let line = format!("{division}: every pairing was fought on engine version {engine}");
+            println!("{line}");
+            report.log.push(line);
+            moved.finished.insert(division.as_str().to_string());
+            batch.write_state_json(&previous::moved_key(engine), &moved)?;
+            state.finish_move();
+        }
         let division_snapshots: Vec<Snapshot> = core::division_rumbles(division)
             .iter()
             .filter_map(|r| snapshots.get(r).cloned())
@@ -236,13 +292,7 @@ pub fn run_states(batch: &Batch, config: &Config) -> Result<Planned, String> {
         batch.write_state_json(USERS_KEY, &users)?;
     }
     for state in &states {
-        batch.objects().put(
-            Bucket::State,
-            &state_key(engine, state.division),
-            &state.to_bytes(),
-            "application/octet-stream",
-            None,
-        )?;
+        put_state(batch, state)?;
     }
 
     // 4. Version updates (recomputed from the state if a crash skips them).

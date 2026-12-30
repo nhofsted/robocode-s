@@ -20,6 +20,7 @@ pub mod archive;
 pub mod cleanup;
 pub mod map;
 pub mod plan;
+pub mod previous;
 pub mod publish;
 pub mod recordings;
 pub mod slot_pairs;

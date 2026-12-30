@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import EngineMoveNotice from '#lib/components/EngineMoveNotice.svelte';
 	import Flag from '#lib/components/Flag.svelte';
 	import LlmBadge from '#lib/components/LlmBadge.svelte';
 	import SampleNotice from '#lib/components/SampleNotice.svelte';
@@ -85,6 +86,8 @@
 			{/each}
 		</nav>
 	{/if}
+
+	<EngineMoveNotice summary={data.summary} />
 
 	<div class="meta">
 		<p class="muted">

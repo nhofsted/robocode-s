@@ -149,16 +149,17 @@ pub fn pairings(state: &crate::state::State, members: &[(String, u32)]) -> Pairi
     for i in 0..n {
         for j in i + 1..n {
             let (vi, vj) = (members[i].1, members[j].1);
-            let Some(p) = state.pairing(vi, vj).filter(|p| p.n > 0) else {
+            let Some(p) = state.view(vi, vj) else {
                 continue;
             };
             // The state keeps the lower vid's side.
-            let low = p.s / f64::from(p.n);
+            let low = p.mean;
             let mean = if vi < vj { low } else { 100.0 - low };
             score[i * n + j] = mean;
             score[j * n + i] = 100.0 - mean;
-            battles[i * n + j] = p.n;
-            battles[j * n + i] = p.n;
+            // An average of the previous engine only counts as one battle (ADR 0036).
+            battles[i * n + j] = p.n.max(1);
+            battles[j * n + i] = p.n.max(1);
         }
     }
     Pairings {

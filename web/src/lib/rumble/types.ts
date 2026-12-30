@@ -63,6 +63,18 @@ export interface RumbleSummary {
 	battlefield: { width: number; height: number };
 	/** The engine version whose results are ranked (design §4.4, §12.6). */
 	engineVersion: number;
+	/** While the rumble moves here from the previous engine version (added within v1, ADR 0036). */
+	moving?: EngineMove;
+}
+
+/** How far a rumble is in fighting its pairings again on a new engine version. */
+export interface EngineMove {
+	/** The previous engine version, whose average scores stand in until then. */
+	from: number;
+	/** Pairings fought on the new engine. */
+	fought: number;
+	/** Those and the ones that wait for it. */
+	pairings: number;
 }
 
 /** The ranking metrics, all derived from the pairing statistics (design §12.6). */

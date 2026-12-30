@@ -12,7 +12,7 @@
 //!
 //! New versions and changed divisions reach the plan of the next hour (:12).
 
-use super::{Batch, Pace, READ_RATE};
+use super::{Batch, Pace, READ_RATE, previous};
 use crate::batch::cleanup::cleanup_key;
 use crate::routes::jar_key;
 use crate::s3::{Bucket, jar_file_name};
@@ -335,14 +335,19 @@ pub fn run(batch: &Batch, config: &Config) -> Result<SyncReport, String> {
 
     // 5. Versions active again were cleaned when they retired: `cleanup` must look again.
     if !reactivated.is_empty() {
-        let key = cleanup_key(config.engine_version);
-        let mut cleanup: CleanupState = batch.read_json(Bucket::State, &key)?.unwrap_or_default();
-        let before = cleanup.cleaned.len();
-        for vid in &reactivated {
-            cleanup.cleaned.remove(vid);
-        }
-        if cleanup.cleaned.len() != before {
-            batch.write_state_json(&key, &cleanup)?;
+        for engine in previous::engines(config.engine_version) {
+            let key = cleanup_key(engine);
+            let Some(mut cleanup): Option<CleanupState> = batch.read_json(Bucket::State, &key)?
+            else {
+                continue;
+            };
+            let before = cleanup.cleaned.len();
+            for vid in &reactivated {
+                cleanup.cleaned.remove(vid);
+            }
+            if cleanup.cleaned.len() != before {
+                batch.write_state_json(&key, &cleanup)?;
+            }
         }
     }
     batch.write_state_json(SYNC_KEY, &state)?;

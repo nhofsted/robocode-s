@@ -6,7 +6,7 @@
 
 use crate::data::{self, BotRumble, HistoryPoint, Metrics, Pairing, RankingRow, Rankings};
 use crate::ids::{Division, RumbleId, WeightClass};
-use crate::state::State;
+use crate::state::{Refought, State};
 use std::cmp::Ordering;
 
 /// Glicko-2 system constant τ.
@@ -80,10 +80,15 @@ pub struct RumbleMetrics {
     pub bots: Vec<BotMetrics>,
     /// Member indices, best rank first.
     pub order: Vec<usize>,
+    /// The pairings by the engine their scores come from.
+    pub refought: Refought,
 }
 
 #[derive(Clone, Copy, Default)]
 struct Cell {
+    /// Whether the pairing has a score, on this engine or the previous one (ADR 0036).
+    met: bool,
+    /// Battles on this engine.
     n: u32,
     /// The row bot's mean pairing score against the column bot.
     mean: f64,
@@ -96,14 +101,19 @@ struct Cell {
 pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
     let n = members.len();
     let mut cells = vec![Cell::default(); n * n];
+    let mut refought = Refought::default();
     for i in 0..n {
         for j in i + 1..n {
             let (vi, vj) = (members[i].vid, members[j].vid);
-            let Some(p) = state.pairing(vi, vj).filter(|p| p.n > 0) else {
+            let Some(p) = state.view(vi, vj) else {
                 continue;
             };
-            let count = f64::from(p.n);
-            let (mean, survival) = (p.s / count, p.v / count);
+            if p.n > 0 {
+                refought.fought += 1;
+            } else {
+                refought.waiting += 1;
+            }
+            let (mean, survival) = (p.mean, p.survival);
             // The state keeps the lower vid's side; the other side is 100 minus it.
             let (low, high) = if vi < vj {
                 ((mean, survival), (100.0 - mean, 100.0 - survival))
@@ -111,11 +121,13 @@ pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
                 ((100.0 - mean, 100.0 - survival), (mean, survival))
             };
             cells[i * n + j] = Cell {
+                met: true,
                 n: p.n,
                 mean: low.0,
                 survival: low.1,
             };
             cells[j * n + i] = Cell {
+                met: true,
                 n: p.n,
                 mean: high.0,
                 survival: high.1,
@@ -134,7 +146,7 @@ pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
         let (mut sum, mut wins, mut surv) = (0.0, 0.0, 0.0);
         for j in 0..n {
             let c = cell(i, j);
-            if c.n == 0 {
+            if !c.met {
                 continue;
             }
             pairing_count[i] += 1;
@@ -182,14 +194,14 @@ pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for y in 0..n {
             let c = cell(y, o);
-            if c.n > 0 {
+            if c.met {
                 lo = lo.min(c.mean);
                 hi = hi.max(c.mean);
             }
         }
         for x in 0..n {
             let c = cell(x, o);
-            if c.n > 0 {
+            if c.met {
                 normalized[x * n + o] = if hi > lo {
                     100.0 * (c.mean - lo) / (hi - lo)
                 } else {
@@ -201,7 +213,7 @@ pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
     for i in 0..n {
         if pairing_count[i] > 0 {
             let sum: f64 = (0..n)
-                .filter(|&o| cell(i, o).n > 0)
+                .filter(|&o| cell(i, o).met)
                 .map(|o| normalized[i * n + o])
                 .sum();
             anpp[i] = sum / f64::from(pairing_count[i]);
@@ -215,7 +227,7 @@ pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
         let mut winners: Vec<usize> = Vec::new();
         for x in 0..n {
             let c = cell(x, o);
-            if c.n == 0 {
+            if !c.met {
                 continue;
             }
             match c.mean.partial_cmp(&best) {
@@ -237,7 +249,7 @@ pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
     // Glicko-2.
     let ratings = glicko(n, |i| {
         (0..n)
-            .filter(|&j| cell(i, j).n > 0)
+            .filter(|&j| cell(i, j).met)
             .map(|j| (j, cell(i, j).mean / 100.0))
             .collect()
     });
@@ -249,13 +261,13 @@ pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
         let mut pairings = Vec::with_capacity(pairing_count[x] as usize);
         for &o in &order {
             let c = cell(x, o);
-            if c.n == 0 {
+            if !c.met {
                 continue;
             }
             // The k bots on either side in APS order that fought O.
             let (mut sum, mut neighbours) = (0.0, 0usize);
             let mut near = |ys: &mut dyn Iterator<Item = &usize>| {
-                for &y in ys.filter(|&&y| cell(y, o).n > 0).take(k) {
+                for &y in ys.filter(|&&y| cell(y, o).met).take(k) {
                     sum += cell(y, o).mean;
                     neighbours += 1;
                 }
@@ -297,6 +309,7 @@ pub fn compute(members: Vec<Member>, state: &State) -> RumbleMetrics {
         members,
         bots,
         order,
+        refought,
     }
 }
 
