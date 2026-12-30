@@ -166,6 +166,7 @@ fn version(vid: u32, bot: u32, version: &str, state: VersionState) -> VersionIte
         nondeterministic: None,
         disagreements: 0,
         llm: None,
+        java: None,
     }
 }
 
