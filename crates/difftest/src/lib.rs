@@ -682,6 +682,11 @@ pub fn event_json(e: &Event) -> Value {
 
 /// Reads all lines of a recording (`.jsonl` or `.jsonl.gz`).
 pub fn load(path: &Path) -> Vec<Value> {
+    lines(path).collect()
+}
+
+/// A recording's lines, parsed one at a time: a whole melee takes gigabytes in memory.
+pub fn lines(path: &Path) -> impl Iterator<Item = Value> + use<> {
     let file = std::fs::File::open(path).unwrap();
     let reader: Box<dyn Read> = if path.extension().is_some_and(|e| e == "gz") {
         Box::new(GzDecoder::new(file))
@@ -691,7 +696,6 @@ pub fn load(path: &Path) -> Vec<Value> {
     BufReader::new(reader)
         .lines()
         .map(|l| serde_json::from_str(&l.unwrap()).unwrap())
-        .collect()
 }
 
 /// One round of a recording: its start line and turn lines (index = turn - 1).
