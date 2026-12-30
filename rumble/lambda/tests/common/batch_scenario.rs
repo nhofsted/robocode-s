@@ -1110,3 +1110,69 @@ pub fn run_move(world: &World) {
     world.publish();
     assert_eq!(moving(), (6, None));
 }
+
+/// A plan and a publish of `bots` bots that all met: on engine 2 (`old` false), or on engine
+/// 1 and half of them again on engine 2. For measuring memory and time.
+pub fn run_large(world: &World, bots: u32, old: bool) {
+    let store = world.store.as_ref();
+    for vid in 1..=bots {
+        store.next_vid().unwrap();
+        store
+            .put_version(&version(vid, vid, "1.0", VersionState::Active))
+            .unwrap();
+        store
+            .put_bot(&BotItem {
+                id: format!("syn.Bot{vid}"),
+                author: "A".into(),
+                owner: None,
+                homepage: None,
+                description: None,
+                divisions: vec![Division::OneVsOne],
+                versions: vec![vid],
+                current: Some(vid),
+                state: BotState::Active,
+                created: T0 - 86_400,
+                source: BotSource::Import,
+            })
+            .unwrap();
+    }
+    let put = |engine: u32, division: Division, share: u32| {
+        let mut state = State::new(engine, division, HOURS[1]);
+        for a in 1..=bots {
+            for b in (a + 1..=bots).filter(|b| (a + b) % 2 < share) {
+                let mut record = battle(1 + a % 50, 1 + b % 50, 0.0);
+                record.division = division;
+                record.contestants[0].vid = a;
+                record.contestants[1].vid = b;
+                state.fold(&record, 0);
+            }
+        }
+        let key = state_key(engine, division);
+        let bytes = state.to_bytes();
+        world
+            .objects
+            .put(
+                Bucket::State,
+                &key,
+                &bytes,
+                "application/octet-stream",
+                None,
+            )
+            .unwrap();
+    };
+    for division in [Division::OneVsOne, Division::Masked] {
+        put(2, division, if old { 1 } else { 2 });
+        if old {
+            put(1, division, 2);
+        }
+    }
+    let status = || {
+        let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let peak = text.lines().find(|l| l.starts_with("VmHWM")).unwrap_or("");
+        peak.to_string()
+    };
+    eprintln!("before: {}", status());
+    let start = std::time::Instant::now();
+    world.publish();
+    eprintln!("old {old}: {:?}, {}", start.elapsed(), status());
+}

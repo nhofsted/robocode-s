@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::batch_scenario::{World, run, run_move};
+use common::batch_scenario::{World, run, run_large, run_move};
 use rumble_core::store::MemStore;
 use rumble_lambda::s3::MemObjects;
 use std::path::Path;
@@ -24,4 +24,14 @@ fn a_new_engine_version_starts_with_the_old_averages() {
         Arc::new(MemStore::new()),
         Arc::new(MemObjects::new()),
     ));
+}
+
+/// Memory and time at the size of prod (2026-12-30: 1222 bots). `OLD=1` puts engine 1's
+/// states under engine 2's: `OLD=1 cargo test --release --test batch large -- --ignored
+/// --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn a_large_rumble() {
+    let world = World::new(Arc::new(MemStore::new()), Arc::new(MemObjects::new()));
+    run_large(&world, 1222, std::env::var_os("OLD").is_some());
 }
