@@ -756,8 +756,10 @@ mod tests {
     }
 
     fn config() -> Config {
-        let mut config = Config::default();
-        config.engine_version = 1; // as in the fixtures
+        let mut config = Config {
+            engine_version: 1, // as in the fixtures
+            ..Config::default()
+        };
         config.divisions.one_vs_one.rounds = ROUNDS;
         config
     }
