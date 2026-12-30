@@ -350,7 +350,7 @@
 							<td class="num">{formatNumber(p.survival, 1)}</td>
 							<td class="num">{formatNumber(p.normalized, 1)}</td>
 							<td class="num">{p.pbi > 0 ? '+' : ''}{formatNumber(p.pbi, 1)}</td>
-							<td class="num">{p.battles}</td>
+							<td class="num" title={p.battles === 0 ? 'Not fought on this engine version yet: the score is from the previous one' : undefined}>{p.battles}</td>
 						</tr>
 					{/each}
 				</tbody>

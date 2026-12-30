@@ -14,7 +14,7 @@ use crate::data::{
 use crate::flags::FlagMap;
 use crate::ids::{Division, RumbleId};
 use crate::metrics::{self, Member, RumbleMetrics};
-use crate::state::{self, State};
+use crate::state::{State, View};
 use crate::store::{BotItem, BotState, DAY, User, UserState, VersionItem, VersionState, rfc3339};
 use crate::verify;
 use serde::{Deserialize, Serialize};
@@ -177,6 +177,14 @@ impl RumbleRun {
                 height: division.height,
             },
             engine_version: engine,
+            moving: state.base_engine().filter(|_| state.moving()).map(|from| {
+                let r = self.metrics.refought;
+                data::EngineMove {
+                    from,
+                    fought: r.fought,
+                    pairings: r.fought + r.waiting,
+                }
+            }),
         }
     }
 }
@@ -318,7 +326,7 @@ pub fn bot_details(
 }
 
 /// Retired vid → (opponent vid, pairing) for each of its pairings with battles.
-type RetiredPairings = HashMap<u32, Vec<(u32, state::Pairing)>>;
+type RetiredPairings = HashMap<u32, Vec<(u32, View)>>;
 
 /// The pairings of the retired versions in each division's state (§12.4: they stay, frozen),
 /// for the version files (§15 step 5).
@@ -338,15 +346,18 @@ impl<'a> RetiredIndex<'a> {
             .iter()
             .map(|state| {
                 let mut by_vid = RetiredPairings::new();
-                for ((a, b), p) in state.pairings() {
-                    if p.n == 0 {
+                for (a, b) in state.viewed() {
+                    if !retired.contains(&a) && !retired.contains(&b) {
                         continue;
                     }
+                    let Some(view) = state.view(a, b) else {
+                        continue;
+                    };
                     if retired.contains(&a) {
-                        by_vid.entry(a).or_default().push((b, *p));
+                        by_vid.entry(a).or_default().push((b, view));
                     }
                     if retired.contains(&b) {
-                        by_vid.entry(b).or_default().push((a, *p));
+                        by_vid.entry(b).or_default().push((a, view));
                     }
                 }
                 (state.division, by_vid)
@@ -358,7 +369,7 @@ impl<'a> RetiredIndex<'a> {
         }
     }
 
-    fn pairings(&self, division: Division, vid: u32) -> &[(u32, state::Pairing)] {
+    fn pairings(&self, division: Division, vid: u32) -> &[(u32, View)] {
         self.divisions
             .iter()
             .find(|(d, _)| *d == division)
@@ -417,7 +428,7 @@ fn version_rumble(
         .map(|(i, m)| (m.id.as_str(), i))
         .collect();
     // Per member: the chosen (opponent vid, pairing).
-    let mut chosen: BTreeMap<usize, (u32, state::Pairing)> = BTreeMap::new();
+    let mut chosen: BTreeMap<usize, (u32, View)> = BTreeMap::new();
     for &(opp, p) in index.pairings(run.id.division, version.vid) {
         let Some(o) = index.versions.get(&opp) else {
             continue;
@@ -428,7 +439,9 @@ fn version_rumble(
         let ranked = members[i].vid;
         let better = match chosen.get(&i) {
             None => true,
-            Some(&(held, q)) => held != ranked && (opp == ranked || (p.n, opp) > (q.n, held)),
+            Some(&(held, q)) => {
+                held != ranked && (opp == ranked || (p.battles(), opp) > (q.battles(), held))
+            }
         };
         if better {
             chosen.insert(i, (opp, p));
@@ -445,12 +458,11 @@ fn version_rumble(
     let mut pairings: Vec<VersionPairing> = chosen
         .iter()
         .map(|(&i, &(opp, p))| {
-            let n = f64::from(p.n);
             // The state keeps the lower vid's side.
             let (score, survival) = if version.vid < opp {
-                (p.s / n, p.v / n)
+                (p.mean, p.survival)
             } else {
-                (100.0 - p.s / n, 100.0 - p.v / n)
+                (100.0 - p.mean, 100.0 - p.survival)
             };
             VersionPairing {
                 opponent: members[i].id.clone(),
@@ -458,7 +470,7 @@ fn version_rumble(
                     .versions
                     .get(&opp)
                     .map_or_else(String::new, |o| o.version.clone()),
-                battles: p.n,
+                battles: p.battles(),
                 score: round2(score),
                 survival: round2(survival),
             }

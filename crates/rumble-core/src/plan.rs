@@ -20,6 +20,11 @@ use std::io::{Read, Write};
 pub const PARTNERS_PER_BOT: usize = 40;
 /// Partners of a melee anchor in a battle (the battle has 10 robots).
 const BATTLE_PARTNERS: usize = 9;
+/// How much a pairing that only has a score of the previous engine version counts, of a
+/// pairing without any (ADR 0036): close ones first, and clear ones still before most
+/// repeats, so that the old scores go.
+const REFIGHT_CLOSE: f64 = 0.6;
+const REFIGHT_CLEAR: f64 = 0.4;
 /// The window of recent battles that deactivates an active version (§12.3).
 const WINDOW: u32 = 20;
 /// Distinct reporters needed to deactivate an active version (§12.3).
@@ -105,6 +110,8 @@ fn gain_shape(n: f64) -> f64 {
 #[derive(Clone, Copy, Default)]
 struct Acc {
     pairings: u32,
+    /// Those with a battle on this engine (ADR 0036).
+    fought: u32,
     sum_mean: f64,
     sum_mean_sq: f64,
     /// Sum of `σ² / n` over the pairings.
@@ -112,8 +119,9 @@ struct Acc {
 }
 
 impl Acc {
-    fn add(&mut self, mean: f64, var_over_n: f64) {
+    fn add(&mut self, mean: f64, var_over_n: f64, fought: bool) {
         self.pairings += 1;
+        self.fought += u32::from(fought);
         self.sum_mean += mean;
         self.sum_mean_sq += mean * mean;
         self.sum_var += var_over_n;
@@ -186,23 +194,33 @@ impl Priorities {
         let mut at = 0;
         for i in 0..count {
             for j in i + 1..count {
-                if let Some(p) = state.pairing(vids[i], vids[j]).filter(|p| p.n > 0) {
-                    let st = p.stats(prior, weight);
-                    n[at] = p.n;
-                    variance[at] = st.shrunk_variance;
-                    close[at] = if (st.mean - 50.0).abs() <= st.ci95 {
-                        close_factor
+                if let Some(view) = state.view(vids[i], vids[j]) {
+                    // The variance of this engine's battles, else of the previous one's.
+                    let sums = state.pairing(vids[i], vids[j]).filter(|p| p.n > 0);
+                    let sums = sums.or_else(|| state.base_pairing(vids[i], vids[j]));
+                    let shrunk = sums.map_or(prior, |p| p.stats(prior, weight).shrunk_variance);
+                    let var_over_n = shrunk / view.weight;
+                    let is_close = (view.mean - 50.0).abs() <= 1.96 * var_over_n.sqrt();
+                    if view.n > 0 {
+                        n[at] = view.n;
+                        variance[at] = shrunk;
+                        close[at] = if is_close { close_factor } else { 1.0 };
                     } else {
-                        1.0
-                    };
-                    let var_over_n = st.shrunk_variance / f64::from(p.n);
+                        // To be fought again (ADR 0036): after the pairings without any
+                        // score, the close ones first, before most repeats.
+                        close[at] *= if is_close {
+                            REFIGHT_CLOSE
+                        } else {
+                            REFIGHT_CLEAR
+                        };
+                    }
                     // The state keeps the lower vid's side, i < j in vid order.
                     let from = classes[i].max(classes[j]);
                     for a in &mut acc[i][from..] {
-                        a.add(st.mean, var_over_n);
+                        a.add(view.mean, var_over_n, view.n > 0);
                     }
                     for b in &mut acc[j][from..] {
-                        b.add(100.0 - st.mean, var_over_n);
+                        b.add(100.0 - view.mean, var_over_n, view.n > 0);
                     }
                 }
                 at += 1;
@@ -224,7 +242,7 @@ impl Priorities {
             ranked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
             for x in (0..count).filter(|&x| classes[x] <= r) {
                 contested[x][r] = 1.0 + rank_factor;
-                let missing = members[r] - 1 - acc[x][r].pairings as usize;
+                let missing = members[r] - 1 - acc[x][r].fought as usize;
                 coverage[x][r] = 1.0 + missing as f64 / members[r] as f64;
             }
             for (k, &(aps, se, x)) in ranked.iter().enumerate() {
@@ -1078,6 +1096,33 @@ mod tests {
         // Nano bot: 4 rumbles; r = Nano has 1 member (missing 0): contested 3, coverage 1.
         // The pair counts r = Mega only: bot 1 (3 · 1.5) and bot 2 (3 · 1.5).
         assert!((pr.current(0, 1) - expected).abs() < 1e-9);
+    }
+
+    #[test]
+    fn after_an_engine_change_pairings_are_fought_again_close_ones_first() {
+        // On the old engine everyone met but 1 and 4; on the new one only 1 and 2 did.
+        let mut old = state_1v1();
+        for (a, b, score) in [
+            (1, 2, 50.0),
+            (1, 3, 50.0),
+            (2, 3, 90.0),
+            (2, 4, 90.0),
+            (3, 4, 50.0),
+        ] {
+            fight(&mut old, a, b, score, 20);
+        }
+        let mut state = state_1v1();
+        fight(&mut state, 1, 2, 50.0, 1);
+        state.set_base(old, false);
+        let pr = Priorities::new(&state, &Config::default(), &bots(4, WeightClass::Mega));
+        let (never, close, clear) = (pr.current(0, 3), pr.current(0, 2), pr.current(1, 3));
+        assert_eq!((pr.battles(0, 1), pr.battles(0, 2)), (1, 0));
+        assert!(never > close, "{never} {close}");
+        assert!(close > clear, "{close} {clear}");
+        assert!(
+            clear > pr.current(0, 1),
+            "before a repeat of a close pairing"
+        );
     }
 
     #[test]

@@ -955,3 +955,158 @@ pub fn run(world: &World, data_dir: &Path) {
         .collect();
     assert_same_pairings(&world.state(), &expected_state(&kept, &[7]));
 }
+
+/// A rumble that moves from engine version 1 to 2 (ADR 0036): the old averages rank the
+/// bots at first, fade as pairings are fought again, and go once all have been.
+pub fn run_move(world: &World) {
+    let store = world.store.as_ref();
+    // Bots 1 to 4 are ranked; vid 5 is a retired version of bot 4.
+    for vid in 1..=5 {
+        store.next_vid().unwrap();
+        let (bot, name, state) = match vid {
+            5 => (4, "0.9", VersionState::Retired),
+            _ => (vid, "1.0", VersionState::Active),
+        };
+        store.put_version(&version(vid, bot, name, state)).unwrap();
+    }
+    for bot in 1..=4 {
+        store
+            .put_bot(&BotItem {
+                id: format!("syn.Bot{bot}"),
+                author: "A".into(),
+                owner: None,
+                homepage: None,
+                description: None,
+                divisions: vec![Division::OneVsOne],
+                versions: if bot == 4 { vec![4, 5] } else { vec![bot] },
+                current: Some(bot),
+                state: BotState::Active,
+                created: T0 - 86_400,
+                source: BotSource::Import,
+            })
+            .unwrap();
+    }
+    let log = |engine: u32, hour: u32, battles: &[(u32, u32, f32)]| {
+        let mut records = Vec::new();
+        for &(a, b, noise) in battles {
+            battle(a, b, noise).encode(&mut records);
+        }
+        store
+            .append_log(&LogItem {
+                engine,
+                hour,
+                sort: format!("{hour}#b"),
+                uid: "g101".into(),
+                records,
+                battles: battles.len() as u32,
+                seeds: vec![0; battles.len()],
+                held: false,
+                ttl: T0 + LOG_TTL,
+            })
+            .unwrap();
+    };
+    let config = |json: &[u8]| {
+        world
+            .objects
+            .put(
+                Bucket::State,
+                "state/config.json",
+                json,
+                "application/json",
+                None,
+            )
+            .unwrap();
+    };
+    let ranked = [(1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)];
+    let moving = || {
+        let index: RumbleIndex = world.json("data/v1/rumbles.json");
+        let rumble = index.rumbles.iter().find(|r| r.id == "1v1").unwrap();
+        assert_eq!(rumble.engine_version, 2);
+        (
+            rumble.battles,
+            rumble.moving.map(|m| (m.from, m.fought, m.pairings)),
+        )
+    };
+    // Bot 1's score against bot 2, and the battles behind it.
+    let score = || {
+        let bot: BotDetails = world.json("data/v1/bots/syn.Bot1.json");
+        let p = &bot.rumbles["1v1"].pairings;
+        let p = p.iter().find(|p| p.opponent == "syn.Bot2").unwrap();
+        (p.score, p.battles)
+    };
+    let aps = || {
+        let rankings: Rankings = world.json("data/v1/rankings/1v1.json");
+        let row = |r: &rumble_core::data::RankingRow| (r.id.clone(), r.metrics.aps);
+        rankings.bots.iter().map(row).collect::<Vec<_>>()
+    };
+    let retired = format!("data/v1/versions/syn.Bot4/{}.json", &sha("jar 5")[..16]);
+
+    // ---- engine 1 ----
+    config(br#"{"engineVersion": 1}"#);
+    let mut old: Vec<_> = ranked.iter().map(|&(a, b)| (a, b, 0.0)).collect();
+    old.extend([(5, 1, 0.0), (5, 2, 0.0)]);
+    log(1, HOURS[0], &old);
+    world.publish();
+    let before = aps();
+    let (old_score, _) = score();
+    assert!(world.get(Bucket::Site, &retired).is_some());
+
+    // ---- the switch: the same ranking, from the old averages ----
+    config(b"{}");
+    world.set(T0 + 3600);
+    world.publish();
+    assert_eq!(aps(), before);
+    assert_eq!(moving(), (0, Some((1, 0, 6))));
+    assert_eq!(score(), (old_score, 0));
+    let plan = world
+        .get(Bucket::State, "state/e2/1v1/plan.json.gz")
+        .unwrap();
+    let plan = Plan::from_bytes(&plan).unwrap();
+    assert_eq!(plan.pairs.len(), 6, "every pairing is to be fought again");
+    assert!(!plan.top.is_empty(), "from the old snapshots");
+
+    // ---- one pairing again, and a late result of engine 1 for another ----
+    log(2, 2026102412, &[(1, 2, 30.0)]);
+    log(1, 2026102412, &[(3, 4, 20.0)]);
+    world.set(T0 + 2 * 3600);
+    world.publish();
+    assert_eq!(moving(), (1, Some((1, 1, 6))));
+    let new_score = old_score + 30.0;
+    let (blend, battles) = score();
+    assert_eq!(battles, 1);
+    assert!((blend - (new_score + 0.5 * old_score) / 1.5).abs() < 0.01);
+    let old_state = world.get(Bucket::State, &state_key(1, Division::OneVsOne));
+    let old_state = State::from_bytes(&old_state.unwrap()).unwrap();
+    assert_eq!(old_state.pairing(3, 4).unwrap().n, 2, "the late result");
+    assert_eq!(
+        world.state().pairing(3, 4),
+        None,
+        "engines are stored apart"
+    );
+
+    // ---- the rest: the old averages go, but for the retired version ----
+    log(
+        2,
+        2026102413,
+        &ranked[1..]
+            .iter()
+            .map(|&(a, b)| (a, b, 0.0))
+            .collect::<Vec<_>>(),
+    );
+    world.set(T0 + 3 * 3600);
+    let report = world.publish();
+    assert!(report.plan.log.iter().any(|l| l.contains("every pairing")));
+    assert_eq!(moving(), (6, None));
+    let (after, _) = score();
+    assert!(
+        (after - new_score).abs() < 0.01,
+        "{after} is only the new battle"
+    );
+    let version: VersionDetails = world.json(&retired);
+    assert_eq!(version.rumbles["1v1"].pairings.len(), 2);
+
+    // It stays finished.
+    world.set(T0 + 4 * 3600);
+    world.publish();
+    assert_eq!(moving(), (6, None));
+}

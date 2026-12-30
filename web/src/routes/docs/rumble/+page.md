@@ -86,4 +86,6 @@ What is recorded: the top 50 bots of a division get recordings against everyone,
 
 **Your own files.** The [desktop app](/download) opens a `.track` file in Watch Battle (a track is one round, not the whole battle, and has no robot output or painting; a full recording made with `--record` plays there too). To play a track without installing anything, use [Open a replay file](/replay/file): it reads the file in your browser and sends it nowhere. It plays tracks only, not full recordings.
 
+**When the engine changes.** The rumble shows its engine by the classic Robocode version it follows, such as "engine 1.14.0". If a new one changes battles, every pairing is fought again. Until then its old average counts as one battle, then as half and a quarter of one next to one and two new battles, and from three on not at all. The ranking pages show how far the rumble is. Once every pairing has been fought on the new engine, the old scores no longer count.
+
 **Re-running a round exactly.** A track holds the engine version and every round has a seed, so the battle can be run again locally in [deterministic mode](/docs/robot-development/deterministic-mode) with the same bot versions (from the bot pages), seed and rules, and examined under your debugger: see [Debugging](/docs/robot-development/debugging).

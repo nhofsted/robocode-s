@@ -18,7 +18,7 @@
 //! with one of them are deleted, then the log is walked down to the oldest version's
 //! registration ([`purge_corrections`]).
 
-use super::{Batch, Pace, READ_RATE, WRITE_RATE, read_units};
+use super::{Batch, Pace, READ_RATE, WRITE_RATE, previous, read_units};
 use crate::routes::{jar_key, plan_key};
 use crate::s3::{Bucket, Fetched};
 use rumble_core::Config;
@@ -84,16 +84,34 @@ fn ignore_condition(result: Result<(), StoreError>) -> Result<(), String> {
 pub fn run(batch: &Batch, config: &Config) -> Result<CleanupReport, String> {
     let engine = config.engine_version;
     let start_ms = batch.now_ms();
-    let key = cleanup_key(engine);
-    let mut state: CleanupState = batch.read_json(Bucket::State, &key)?.unwrap_or_default();
     let mut report = CleanupReport::default();
-    dead_versions_cleanup(batch, engine, &key, &mut state, &mut report, start_ms)?;
-    batch.write_state_json(&key, &state)?;
-    bans(batch, engine, &key, &mut state, &mut report, start_ms)?;
-    batch.write_state_json(&key, &state)?;
-    purges(batch, engine, &key, &mut state, &mut report, start_ms)?;
-    batch.write_state_json(&key, &state)?;
+    // A new engine version starts from what was cleaned for the previous one.
+    let state = previous::read_json(batch, engine, cleanup_key)?.unwrap_or_default();
+    run_engine(batch, engine, state, &mut report, start_ms)?;
+    // The previous engine version's battles still count and its recordings are still shown
+    // (ADR 0036), so what goes from the rumble goes there too.
+    if let Some(engine) = previous::previous_engine(engine)
+        && let Some(state) = batch.read_json(Bucket::State, &cleanup_key(engine))?
+    {
+        run_engine(batch, engine, state, &mut report, start_ms)?;
+    }
     Ok(report)
+}
+
+fn run_engine(
+    batch: &Batch,
+    engine: u32,
+    mut state: CleanupState,
+    report: &mut CleanupReport,
+    start_ms: u64,
+) -> Result<(), String> {
+    let key = cleanup_key(engine);
+    dead_versions_cleanup(batch, engine, &key, &mut state, report, start_ms)?;
+    batch.write_state_json(&key, &state)?;
+    bans(batch, engine, &key, &mut state, report, start_ms)?;
+    batch.write_state_json(&key, &state)?;
+    purges(batch, engine, &key, &mut state, report, start_ms)?;
+    batch.write_state_json(&key, &state)
 }
 
 /// Dead versions cleaned per step: their slot items are looked up 1.5 RCU each, paced, so a

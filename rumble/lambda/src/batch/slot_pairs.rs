@@ -6,7 +6,6 @@
 //! `slotPairs`. Only I/O lives here.
 
 use super::Batch;
-use crate::s3::Bucket;
 use rumble_core::ids::{Division, RumbleId, WeightClass};
 use rumble_core::publish::RumbleRun;
 use rumble_core::slots::slot_pairs;
@@ -38,8 +37,8 @@ pub fn write(batch: &Batch, engine: u32, runs: &[RumbleRun]) -> Result<usize, St
     Ok(count)
 }
 
-/// The pairs of the last publish (none yet: empty).
+/// The pairs of the last publish (none yet: the previous engine version's, else empty).
 pub fn read(batch: &Batch, engine: u32) -> Result<Vec<(u32, u32)>, String> {
-    let file: Option<SlotPairsFile> = batch.read_json(Bucket::State, &key(engine))?;
+    let file: Option<SlotPairsFile> = super::previous::read_json(batch, engine, key)?;
     Ok(file.unwrap_or_default().pairs)
 }

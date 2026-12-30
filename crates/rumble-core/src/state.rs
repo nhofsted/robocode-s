@@ -151,6 +151,60 @@ pub struct State {
     pub battles: u64,
     pub versions: BTreeMap<u32, VersionTally>,
     pairings: HashMap<(u32, u32), Pairing>,
+    /// The previous engine version's state, while the rumble moves to this one (ADR 0036).
+    /// Never written to `pairings.bin`; attached after loading.
+    base: Option<Box<Base>>,
+}
+
+/// The previous engine version's state under a newer one's (ADR 0036).
+#[derive(Clone, Debug, PartialEq)]
+struct Base {
+    state: State,
+    /// Every pairing of ranked bots was fought on the new engine: the old averages only
+    /// stand in for pairings without any new battle, i.e. those of retired versions.
+    finished: bool,
+}
+
+/// What the previous engine's average of a pairing counts for, in battles, next to `n`
+/// battles on the current engine (ADR 0036).
+pub fn base_weight(n: u32) -> f64 {
+    match n {
+        0 => 1.0,
+        1 => 0.5,
+        2 => 0.25,
+        _ => 0.0,
+    }
+}
+
+/// A pairing as rankings and plans see it, from the lower vid's side: this engine's battles,
+/// blended with the previous engine's average while there are few.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// Battles on this engine.
+    pub n: u32,
+    /// Battles behind the previous engine's average, if it counts.
+    pub base_n: u32,
+    /// What the mean counts for: `n` plus the previous average's weight.
+    pub weight: f64,
+    pub mean: f64,
+    pub survival: f64,
+}
+
+impl View {
+    /// Battles on this engine, or without any those on the previous one. For retired
+    /// versions, whose pairings are never fought again.
+    pub fn battles(&self) -> u32 {
+        if self.n > 0 { self.n } else { self.base_n }
+    }
+}
+
+/// How far the move from the previous engine version is, over some pairings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Refought {
+    /// Pairings with a battle on this engine.
+    pub fought: u32,
+    /// Those that only have the previous engine's average.
+    pub waiting: u32,
 }
 
 impl State {
@@ -162,7 +216,89 @@ impl State {
             battles: 0,
             versions: BTreeMap::new(),
             pairings: HashMap::new(),
+            base: None,
         }
+    }
+
+    /// Puts the previous engine version's state under this one ([`State::view`]).
+    pub fn set_base(&mut self, state: State, finished: bool) {
+        self.base = Some(Box::new(Base { state, finished }));
+    }
+
+    /// Ends the move: see [`Base::finished`].
+    pub fn finish_move(&mut self) {
+        if let Some(base) = &mut self.base {
+            base.finished = true;
+        }
+    }
+
+    /// Whether the previous engine version still counts in the rankings.
+    pub fn moving(&self) -> bool {
+        self.base.as_ref().is_some_and(|b| !b.finished)
+    }
+
+    /// The previous engine version, if its state is attached.
+    pub fn base_engine(&self) -> Option<u32> {
+        self.base.as_ref().map(|b| b.state.engine)
+    }
+
+    /// The previous engine version's own sums of a pairing.
+    pub fn base_pairing(&self, a: u32, b: u32) -> Option<&Pairing> {
+        self.base.as_ref()?.state.pairing(a, b)
+    }
+
+    /// Whether a pairing of `ranked` versions still only has the previous engine's average.
+    pub fn waits_for(&self, ranked: &HashSet<u32>) -> bool {
+        self.base.as_ref().is_some_and(|base| {
+            base.state.pairings.iter().any(|(&(a, b), p)| {
+                p.n > 0
+                    && ranked.contains(&a)
+                    && ranked.contains(&b)
+                    && self.pairing(a, b).is_none_or(|p| p.n == 0)
+            })
+        })
+    }
+
+    /// The pairing as rankings and plans see it, `None` without a battle on either engine.
+    pub fn view(&self, a: u32, b: u32) -> Option<View> {
+        let new = self.pairing(a, b).filter(|p| p.n > 0);
+        let n = new.map_or(0, |p| p.n);
+        let weight = match &self.base {
+            Some(base) if !base.finished || n == 0 => base_weight(n),
+            _ => 0.0,
+        };
+        let old = self.base_pairing(a, b).filter(|p| p.n > 0 && weight > 0.0);
+        let Some(old) = old else {
+            let p = new?;
+            let count = f64::from(p.n);
+            return Some(View {
+                n,
+                base_n: 0,
+                weight: count,
+                mean: p.s / count,
+                survival: p.v / count,
+            });
+        };
+        let count = f64::from(old.n);
+        let (mean, survival) = (old.s / count, old.v / count);
+        let total = f64::from(n) + weight;
+        let blend = |sum: f64, old: f64| (sum + weight * old) / total;
+        Some(View {
+            n,
+            base_n: old.n,
+            weight: total,
+            mean: blend(new.map_or(0.0, |p| p.s), mean),
+            survival: blend(new.map_or(0.0, |p| p.v), survival),
+        })
+    }
+
+    /// The keys of all pairings with a battle on this engine or the previous one.
+    pub fn viewed(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let old = self.base.iter().flat_map(|b| b.state.pairings.keys());
+        self.pairings
+            .keys()
+            .chain(old.filter(|key| !self.pairings.contains_key(key)))
+            .copied()
     }
 
     /// The pairing of two versions, in either order, with A the lower vid.
@@ -295,6 +431,9 @@ impl State {
         self.versions.retain(|vid, _| !set.contains(vid));
         self.pairings
             .retain(|(a, b), _| !set.contains(a) && !set.contains(b));
+        if let Some(base) = &mut self.base {
+            base.state.drop_versions(set);
+        }
     }
 
     /// `pairings.bin`: gzip of the layout in §10.5 (the lengths of the file's header, versions
@@ -454,6 +593,77 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A state with `(a, b, n, mean score of a)` pairings; survival is the score's half.
+    fn state_of(engine: u32, pairings: &[(u32, u32, u32, f64)]) -> State {
+        let mut state = State::new(engine, Division::OneVsOne, 0);
+        for &(a, b, n, mean) in pairings {
+            let (count, half) = (f64::from(n), mean / 2.0);
+            state.pairings.insert(
+                (a, b),
+                Pairing {
+                    n,
+                    s: count * mean,
+                    q: count * mean * mean,
+                    v: count * half,
+                    day: 0,
+                },
+            );
+        }
+        state
+    }
+
+    #[test]
+    fn the_previous_engines_average_fades_as_a_pairing_is_fought_again() {
+        let view = |n: u32| {
+            let new = [(1, 2, n, 90.0)];
+            let mut state = state_of(2, if n == 0 { &[] } else { &new });
+            state.set_base(state_of(1, &[(1, 2, 50, 60.0)]), false);
+            state.view(2, 1).unwrap()
+        };
+        let old = view(0);
+        assert_eq!((old.n, old.base_n, old.weight), (0, 50, 1.0));
+        assert_eq!((old.mean, old.survival), (60.0, 30.0));
+        assert_eq!((view(1).mean, view(1).weight), (80.0, 1.5));
+        assert!((view(2).mean - (180.0 + 15.0) / 2.25).abs() < 1e-12);
+        assert_eq!(
+            (view(3).mean, view(3).base_n, view(3).weight),
+            (90.0, 0, 3.0)
+        );
+    }
+
+    #[test]
+    fn a_finished_move_keeps_old_averages_only_where_nothing_is_newer() {
+        let mut state = state_of(2, &[(1, 2, 1, 90.0)]);
+        state.set_base(state_of(1, &[(1, 2, 5, 60.0), (1, 3, 5, 60.0)]), false);
+        let ranked = |vids: &[u32]| vids.iter().copied().collect::<HashSet<u32>>();
+        assert!(state.waits_for(&ranked(&[1, 2, 3])));
+        assert!(!state.waits_for(&ranked(&[1, 2])), "3 is retired");
+        assert!(state.moving());
+        let base = state.base.take().unwrap().state;
+        state.set_base(base, true);
+        assert!(!state.moving());
+        assert_eq!(state.view(1, 2).unwrap().mean, 90.0);
+        assert_eq!(state.view(1, 3).unwrap().mean, 60.0);
+        let mut keys: Vec<_> = state.viewed().collect();
+        keys.sort_unstable();
+        assert_eq!(keys, [(1, 2), (1, 3)]);
+        // The previous engine's state stays out of the file.
+        let back = State::from_bytes(&state.to_bytes()).unwrap();
+        assert_eq!((back.view(1, 3), back.base_engine()), (None, None));
+        state.drop_versions(&ranked(&[3]));
+        assert_eq!(state.view(1, 3), None);
+    }
+
+    #[test]
+    fn without_a_previous_engine_a_view_is_the_pairings_mean() {
+        let state = state_of(1, &[(1, 2, 3, 100.0 / 3.0)]);
+        let p = *state.pairing(1, 2).unwrap();
+        let v = state.view(1, 2).unwrap();
+        assert_eq!((v.mean, v.survival, v.weight), (p.s / 3.0, p.v / 3.0, 3.0));
+        assert_eq!(state.view(1, 3), None);
+        assert!(!state.moving());
+    }
     use crate::record::{Entry, FailReason};
 
     fn entry(vid: u32, score: f32, firsts: u16) -> Entry {

@@ -503,7 +503,7 @@ DynamoDB holds one table without GSIs; per-battle data is a compact result log, 
 Write cost: one transaction per results post, so at 3 battles/s the backend uses about 4 WCU/s and 1 RCU/s of the 25/25 provisioned; the free capacity carries about 15 battles/s, so throughput is limited by volunteers.
 
 Rankings:
-- **Engine versions are never mixed** (O14). Results carry the engine version they were run with. Rankings use only the current engine version. When it changes, the rumble fills the new version's pairings from scratch (fewest battles first does that by itself); the old aggregates are kept, but not ranked. The data files say which engine version they rank.
+- **Engine versions are stored apart** (O14). Results carry the engine version they were run with, and each version has its own aggregates. When it changes, the rumble fights every pairing again (fewest battles first does that by itself). Until a pairing has three battles on the new engine, the previous version's average counts too, with a weight that fades: 1, ½ and ¼ battle next to 0, 1 and 2 new ones. Once every pairing of ranked bots was fought, the old averages go (ADR 0036).
 - **Every 6 hours** (owner's decision) the `publish` job computes all metrics from the pairing state file, with no table scan: APS, PWIN, survival, Glicko-2 (from scratch, 20 rating periods over the pairing matrix), ANPP, Vote and pairing matrices. It writes the data files of `docs/rumble-data.md`: per-rumble rankings and per-bot files with pairings and history. The website shows the rumble as of that run.
 - **Contributors** are public (`contributors.json`, a `/contributors` page); a user can opt out on the account page.
 - **History:** a snapshot of each bot's rank and score, appended to small per-bot JSON files, for trend charts; history and snapshots keep one point a day.
@@ -640,7 +640,7 @@ robocode-s/
 - **O11** ~~Full scan for Glicko-2/ANPP~~ Decided: all metrics are computed every 6 hours from the S3 pairing state file, with no table scan (§12.6).
 - **O12** ~~JDK geometry and licensing~~ Decided: independent implementation in `crates/geom`, verified against the JDK with ~24,000 edge cases and 5M random cases, all matching (ADR 0011).
 - **O13** ~~`Utils.getRandom()`~~ Decided: a per-robot generator, and the oracle patches classic to match (ADR 0010, engine-spec §15.1).
-- **O14** ~~Engine version (§4.4, #22)~~ Decided: one integer, `ENGINE_VERSION`. Rumble results of different engine versions are never mixed: aggregates are kept per version, only the current one is ranked, a new version starts its pairings from scratch (§12.6).
+- **O14** ~~Engine version (§4.4, #22)~~ Decided: one integer, `ENGINE_VERSION`. Rumble results of different engine versions are stored apart; the previous version's averages fade out of the rankings as pairings are fought again on the new one (§12.6, ADR 0036).
 - **O15** Online editor (M7): where a robot written in the browser is built and run (in the browser, for example as WASM, or by volunteers and the rumble's clients), which languages it offers first, and how a robot goes from the editor into the rumble.
 
 ## 18. Decisions so far
@@ -664,7 +664,7 @@ robocode-s/
 | Robot connection | Robots the runner starts talk over stdin/stdout, with no network (ADR 0019) |
 | Java runtime (local mode) | Pinned Temurin JRE, downloaded on demand |
 | Classic sample robots | Bundled under EPL-2.0 |
-| Engine version | One integer (`ENGINE_VERSION`), bumped with every change that can alter a battle's outcome; stored in replays, results and reports; rumble results of different versions are never mixed (§4.4, §12.6) |
+| Engine version | One integer (`ENGINE_VERSION`), bumped with every change that can alter a battle's outcome; stored in replays, results and reports; rumble results of different versions are stored apart, and the old ones fade out (§4.4, §12.6) |
 | Rumble frontend | SvelteKit, static, with browser-side API calls; also hosts the user documentation |
 | Rumble | Own distributed rumble on AWS serverless (Rust Lambdas `api` and `batch`, DynamoDB, S3, CloudFront), prod and dev stages (`docs/rumble-backend.md`, ADR 0021) |
 | Rumble participants | Web form with GitHub login; seeded from RoboWiki participant lists |

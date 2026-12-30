@@ -37,3 +37,4 @@
 | [0033](0033-robots-run-on-java-25.md) | Robots run on Java 25 |
 | [0034](0034-pseudonyms.md) | Pseudonyms: hidden enemy names that look like real robot names |
 | [0035](0035-classic-1-14-0.md) | Classic 1.14.0's battles, as engine version 2 |
+| [0036](0036-old-results-fade-after-an-engine-change.md) | After an engine change, the old results fade out |

@@ -25,7 +25,7 @@
 //! bots that are removed or gone.
 
 use super::plan::{self, PlanReport, USERS_KEY};
-use super::{Batch, Pace, READ_RATE, json_bytes};
+use super::{Batch, Pace, READ_RATE, json_bytes, previous};
 use crate::s3::{Bucket, Fetched, etag_matches};
 use rumble_core::Config;
 use rumble_core::batch::UserIndex;
@@ -126,10 +126,9 @@ pub fn run(batch: &Batch, config: &Config) -> Result<PublishReport, String> {
     let mut summaries = Vec::new();
     for state in &planned.states {
         for id in RumbleId::of_division(state.division) {
-            let previous: Option<Snapshot> = batch.read_json(
-                Bucket::State,
-                &snapshot_key(engine, &id.to_string(), &week_ago),
-            )?;
+            let previous: Option<Snapshot> = previous::read_json(batch, engine, |e| {
+                snapshot_key(e, &id.to_string(), &week_ago)
+            })?;
             let run = compute_rumble(id, &catalog, state, previous.as_ref());
             if run.metrics.members.is_empty() {
                 continue;
@@ -258,7 +257,7 @@ pub fn run(batch: &Batch, config: &Config) -> Result<PublishReport, String> {
         }
     }
     let users_week: Option<UserSnapshot> =
-        batch.read_json(Bucket::State, &snapshot_key(engine, "users", &week_ago))?;
+        previous::read_json(batch, engine, |e| snapshot_key(e, "users", &week_ago))?;
     let list = contributors(&users, config, engine, &generated_at, users_week.as_ref());
     report.contributors = list.contributors.len();
     put_data(

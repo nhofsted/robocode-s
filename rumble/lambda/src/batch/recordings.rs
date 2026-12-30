@@ -14,12 +14,12 @@
 //! object, as for the bot files), and files of bots that no longer have recordings are
 //! deleted.
 
-use super::{Batch, Pace, READ_RATE, json_bytes};
+use super::{Batch, Pace, READ_RATE, json_bytes, previous};
 use crate::s3::{Bucket, etag_matches};
 use rumble_core::ids::Division;
 use rumble_core::publish::DATA_CACHE;
 use rumble_core::recordings::{
-    Cache, build, cache_key, current_vids, index_key, index_prefix, listing, read_group,
+    Cache, IndexFile, build, cache_key, current_vids, index_key, index_prefix, listing, read_group,
     version_names,
 };
 use rumble_core::store::{BotItem, VersionItem};
@@ -56,8 +56,71 @@ pub fn run(
 ) -> Result<(Counts, RecordingsReport), String> {
     let start_ms = batch.now_ms();
     let budget = batch.budget_ms / 2;
-    let store = batch.store();
     let mut report = RecordingsReport::default();
+    let mut files = engine_files(batch, engine, versions, bots, &mut report, start_ms, budget)?;
+    // A bot shows its recordings of the previous engine version until it has as many on this
+    // one (ADR 0036); a file holds one engine version's.
+    if let Some(engine) = previous::previous_engine(engine) {
+        for (key, old) in
+            engine_files(batch, engine, versions, bots, &mut report, start_ms, budget)?
+        {
+            if files
+                .get(&key)
+                .is_none_or(|new| new.rounds() < old.rounds())
+            {
+                files.insert(key, old);
+            }
+        }
+    }
+    let existing: BTreeMap<String, String> = batch
+        .objects()
+        .list_etags(Bucket::Site, &index_prefix())?
+        .into_iter()
+        .collect();
+    let mut counts = Counts::new();
+    let mut wanted = BTreeSet::new();
+    for ((division, bot), file) in &files {
+        let rounds = file.rounds();
+        report.rounds += u64::from(rounds);
+        counts
+            .entry(bot.clone())
+            .or_default()
+            .insert(division.as_str().to_string(), rounds);
+        let key = index_key(*division, bot);
+        let bytes = json_bytes(file);
+        if existing.get(&key).is_some_and(|e| etag_matches(e, &bytes)) {
+            report.files_unchanged += 1;
+        } else {
+            batch.objects().put(
+                Bucket::Site,
+                &key,
+                &bytes,
+                "application/json",
+                Some(DATA_CACHE),
+            )?;
+            report.files_written += 1;
+        }
+        wanted.insert(key);
+    }
+    report.files = files.len();
+    for key in existing.keys().filter(|k| !wanted.contains(*k)) {
+        batch.objects().delete(Bucket::Site, key)?;
+        report.files_deleted += 1;
+    }
+    Ok((counts, report))
+}
+
+/// The index files of one engine version's recordings.
+fn engine_files(
+    batch: &Batch,
+    engine: u32,
+    versions: &[VersionItem],
+    bots: &BTreeMap<String, BotItem>,
+    report: &mut RecordingsReport,
+    start_ms: u64,
+    budget: u64,
+) -> Result<BTreeMap<(Division, String), IndexFile>, String> {
+    let store = batch.store();
     let names = version_names(versions);
     let current = current_vids(versions, bots);
     let keys = batch
@@ -65,7 +128,7 @@ pub fn run(
         .list(Bucket::Jars, &format!("rec/e{engine}/"))?;
     let listed = listing(&keys, engine, versions, Some(&current));
     drop(keys);
-    report.groups = listed.len();
+    report.groups += listed.len();
 
     let mut pace = Pace::new(batch, READ_RATE);
     let mut caches: Vec<Cache> = Vec::new();
@@ -104,43 +167,7 @@ pub fn run(
         caches.push(new);
     }
 
-    let files = build(engine, versions, bots, &caches[0], &caches[1]);
-    let existing: BTreeMap<String, String> = batch
-        .objects()
-        .list_etags(Bucket::Site, &index_prefix())?
-        .into_iter()
-        .collect();
-    let mut counts = Counts::new();
-    let mut wanted = BTreeSet::new();
-    for ((division, bot), file) in &files {
-        let rounds = file.rounds();
-        report.rounds += u64::from(rounds);
-        counts
-            .entry(bot.clone())
-            .or_default()
-            .insert(division.as_str().to_string(), rounds);
-        let key = index_key(*division, bot);
-        let bytes = json_bytes(file);
-        if existing.get(&key).is_some_and(|e| etag_matches(e, &bytes)) {
-            report.files_unchanged += 1;
-        } else {
-            batch.objects().put(
-                Bucket::Site,
-                &key,
-                &bytes,
-                "application/json",
-                Some(DATA_CACHE),
-            )?;
-            report.files_written += 1;
-        }
-        wanted.insert(key);
-    }
-    report.files = files.len();
-    for key in existing.keys().filter(|k| !wanted.contains(*k)) {
-        batch.objects().delete(Bucket::Site, key)?;
-        report.files_deleted += 1;
-    }
-    Ok((counts, report))
+    Ok(build(engine, versions, bots, &caches[0], &caches[1]))
 }
 
 #[cfg(test)]

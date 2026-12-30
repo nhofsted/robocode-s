@@ -51,7 +51,7 @@ All tunables are one struct, `rumble_core::Config`, with the defaults below in c
 
 | Key | Default | Meaning |
 |---|---|---|
-| `engineVersion` | `ENGINE_VERSION` of the Lambda build | The engine version being ranked and handed out. Changing it starts the new version's pairings (§10.6). |
+| `engineVersion` | `ENGINE_VERSION` of the Lambda build | The engine version being ranked and handed out. A new one starts the move of §10.6. |
 | `minClient` | `"0.2.0"` | Oldest client release accepted (semver; `X-Rumble-Client`). |
 | `clientJava` | `[["0.2.11", 25]]` | `[release, java]` rows: clients from `release` on run robots on Java `java`; older ones, or without a readable `X-Rumble-Client`, on Java 21. `GET work` serves a client only versions whose `jv` it has (ADR 0033). |
 | `paused` | `false` | Work requests get 204 (results are still accepted). |
@@ -488,7 +488,16 @@ V(A,B)    = gain(n) · close · mean_{r ∈ R(A,B)} ½ (contested_A,r · coverag
 
 ### 10.6 A new engine version
 
-Bumping `engineVersion` in the config (after releasing the client that has it): new batches carry the new engine; old batches' results are refused (409); the planner starts empty state files for the new `E` and every pairing has n = 0, so coverage comes first by itself; `publish` ranks only `E`, and the old state is kept. Old clients get `engine_mismatch` and tell the user to update.
+The Lambdas rank their build's engine version unless the config sets `engineVersion`, so **deploying a build with a new one starts the move** (ADR 0036). Release the client first, on every channel: old clients get `engine_mismatch` and tell the user to update, and the batches they still hold are refused (409).
+
+1. **Plan:** the new version `E` starts with empty state files. The state of `E − 1` goes under them in memory (`State::set_base`), and goes on folding its own log (`R#<E−1>`) until its division has moved, so late corrections count. Nothing of `E − 1` is written into `E`'s files.
+2. **Scores:** rankings, bot and version files, the map and the plan read a pairing through `State::view`: `(s + w·m_old) / (n + w)`, with `w` = 1, ½, ¼, 0 for `n` = 0, 1, 2, ≥ 3. `battles` counts `E`'s only.
+3. **Priorities:** `n` counts `E`'s battles only. A pairing with only an old average ranks after those without any score (`close` 0.6 and 0.4 of theirs, for close and clear ones) and before most repeats.
+4. **Progress:** `rumbles.json` has `moving: {from, fought, pairings}` per rumble.
+5. **End, per division:** once no pairing of ranked bots waits, `plan` writes the division to `state/e<E>/moved.json`. From then on old averages only stand in for pairings without a new battle, i.e. those of retired versions.
+6. **Until `E` has its own,** the jobs read `E − 1`'s snapshots (top bots, `rankWeekAgo`), slot pairs, map layout and tag caches. A bot's recordings index is `E − 1`'s until it has as many rounds on `E`; the tags take both. `cleanup` works through both engines.
+
+Open verification items of `E − 1` are not served any more and settle nobody; held records of quarantined users stay held.
 
 ### 10.7 To be refined from the LiteRumble research
 

@@ -9,8 +9,8 @@
 //! Reads: one Query of `REG` (vids of the ranked versions); no other table reads. A rumble
 //! without a map (too few members with enough pairings) loses its file.
 
-use super::Batch;
 use super::plan::load_state;
+use super::{Batch, previous};
 use crate::s3::Bucket;
 use rumble_core::Config;
 use rumble_core::data::Rankings;
@@ -85,11 +85,13 @@ pub fn run(batch: &Batch, config: &Config) -> Result<MapReport, String> {
                 })
                 .collect();
             if state.is_none() {
-                state = Some(load_state(batch, engine, division, now)?);
+                let mut loaded = load_state(batch, engine, division, now)?;
+                previous::attach(batch, &mut loaded)?;
+                state = Some(loaded);
             }
             let pairings = map::pairings(state.as_ref().expect("loaded"), &members);
             let previous: Option<MapState> =
-                batch.read_json(Bucket::State, &state_key(engine, &rumble))?;
+                previous::read_json(batch, engine, |e| state_key(e, &rumble))?;
             let began = batch.now_ms();
             match map::compute(&pairings, previous.as_ref(), &rumble, &generated_at, engine) {
                 Some(run) => {

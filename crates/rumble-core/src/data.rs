@@ -49,6 +49,21 @@ pub struct RumbleSummary {
     pub rounds: u32,
     pub battlefield: Battlefield,
     pub engine_version: u32,
+    /// While the rumble moves here from the previous engine version (additive, ADR 0036).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moving: Option<EngineMove>,
+}
+
+/// How far a rumble is in fighting its pairings again on a new engine version (ADR 0036).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineMove {
+    /// The previous engine version, whose averages stand in until then.
+    pub from: u32,
+    /// Pairings fought on the new engine.
+    pub fought: u32,
+    /// Those and the ones that wait for it.
+    pub pairings: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

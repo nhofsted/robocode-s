@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::batch_scenario::{World, run};
+use common::batch_scenario::{World, run, run_move};
 use rumble_core::store::MemStore;
 use rumble_lambda::s3::MemObjects;
 use std::path::Path;
@@ -16,4 +16,12 @@ fn plan_publish_cleanup_in_memory() {
     let world = World::new(Arc::new(MemStore::new()), Arc::new(MemObjects::new()));
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("batch-data-mem");
     run(&world, &dir);
+}
+
+#[test]
+fn a_new_engine_version_starts_with_the_old_averages() {
+    run_move(&World::new(
+        Arc::new(MemStore::new()),
+        Arc::new(MemObjects::new()),
+    ));
 }
