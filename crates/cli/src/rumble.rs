@@ -3,7 +3,7 @@
 //! `robocode-s rumble`: contribute battles to the rumble, and the owner's admin commands
 //! (docs/rumble-backend.md §13.6, §16).
 
-use robocode_s_engine::ENGINE_VERSION;
+use robocode_s_engine::{ENGINE_VERSION, engine_name};
 use robocode_s_runner::Sandbox;
 use robocode_s_runner::local::Environment;
 use rumble_client::battle::{DEFAULT_MEMORY_MB, Options as BattleOptions, check_engine};
@@ -839,12 +839,13 @@ fn status(parsed: &Parsed) -> Result<(), String> {
         .info()
         .map_err(|e| format!("can't ask the rumble at {server}: {e}"))?;
     println!(
-        "server   {server} (API {}, engine version {}{})",
+        "server   {server} (API {}, engine {}{})",
         info.api,
-        info.engine_version,
+        engine_name(info.engine_version),
         if info.paused { ", paused" } else { "" }
     );
     let release = env!("CARGO_PKG_VERSION");
+    let engine = engine_name(ENGINE_VERSION);
     let mut problems = Vec::new();
     if info.api != 1 {
         problems.push(format!("the server speaks API version {}", info.api));
@@ -859,9 +860,9 @@ fn status(parsed: &Parsed) -> Result<(), String> {
         problems.push(e);
     }
     if problems.is_empty() {
-        println!("client   robocode-s {release}, engine version {ENGINE_VERSION}: compatible");
+        println!("client   robocode-s {release}, engine {engine}: compatible");
     } else {
-        println!("client   robocode-s {release}, engine version {ENGINE_VERSION}: NOT compatible");
+        println!("client   robocode-s {release}, engine {engine}: NOT compatible");
         for p in &problems {
             println!("         {p}");
         }

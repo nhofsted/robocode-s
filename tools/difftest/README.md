@@ -4,7 +4,7 @@ Differential testing against classic Robocode (design §13).
 
 ## Oracle
 
-`Oracle` runs a battle in classic Robocode 1.13.0 (the official jars from Maven Central), configured as the robot host configures it (`NOSECURITY=true` and `ClassicFileWrites`, ADR 0027), and records every turn as JSON Lines. These recordings are the reference that the robocode-s engine is compared against.
+`Oracle` runs a battle in classic Robocode 1.14.0 (the official jars from Maven Central), configured as the robot host configures it (`NOSECURITY=true` and `ClassicFileWrites`, ADR 0027), and records every turn as JSON Lines. These recordings are the reference that the robocode-s engine is compared against.
 
 ```sh
 ./gradlew :tools:difftest:run --args="--robots sample.Fire,sample.Walls --seed 42 --rounds 10 --out /tmp/fire-walls-42.jsonl.gz"
@@ -31,7 +31,7 @@ Same seed and robots give a **byte-identical** recording. This is verified by `O
 3. **`RANDOMSEED`:** seeds classic's own randomness (start positions, robot order each turn).
 4. **The determinism agent (`clients/java-determinism`):** classic cannot seed robots' own `Math.random()` on modern JVMs, and never seeded `new Random()`. The agent gives each robot its own stream, derived from the battle seed and the robot's name (ADR 0009). robocode-s runners use the same derivation, so robots draw the same numbers in both systems.
 
-5. **Classic patches (`ClassicPatches`):** `Utils.getRandom()` returns the robot's own generator on robot threads, as in robocode-s (ADR 0010). And a timing fix: `RobotPeer.startRound` in classic (1.11.1 to 1.13.0) has a lost-wakeup race. If a robot falls asleep before the battle thread starts waiting for it, the battle waits for the full timeout: 10 minutes with `-Ddebug=true`. The difftest jar is also loaded as an agent that makes this one wait conditional, as classic's `waitSleeping` already does. This changes timing only, never results.
+5. **Classic patches (`ClassicPatches`):** `Utils.getRandom()` returns the robot's own generator on robot threads, as in robocode-s (ADR 0010). And a timing fix: `RobotPeer.startRound` in classic (1.11.1 to 1.14.0) has a lost-wakeup race. If a robot falls asleep before the battle thread starts waiting for it, the battle waits for the full timeout: 10 minutes with `-Ddebug=true`. The difftest jar is also loaded as an agent that makes this one wait conditional, as classic's `waitSleeping` already does. This changes timing only, never results.
 
 The oracle checks 1, 2, 4 and 5 at startup and refuses to run without them. The Gradle `run` task sets everything up.
 
@@ -49,7 +49,7 @@ One JSON object per line:
 A state contains, per robot (in index order): `state`, `x`, `y`, `energy`, `velocity`, `bodyHeading`, `gunHeading`, `radarHeading`, `gunHeat`, `score`, `totalScore`; and per bullet: `owner`, `id`, `state`, `x`, `y`, `heading`, `power`, `victim`. Doubles are written in Java's shortest round-trip form, so parsing them gives the exact bits back.
 
 Each `turn` line also has, per robot (in index order), what classic's engine did in that turn. These come from `ClassicPatches` hooks in `RobotPeer` (`OracleHooks`), which only observe:
-- `commands`: the command state loaded at the start of the turn (`performLoadCommands`, engine-spec §11.1). This includes the remaining values, adjust flags, max velocity and turn rate, `scan`, `io`, bullet commands (`id`, `power`, fire assist, `consumed`) and team messages (`sender`, `recipient`, `bytes`). A replay of these drives the robocode-s engine without real robots. `null` for robots that are dead: their thread may still be finishing its last `execute` and replaces the command state at an unpredictable moment (this made CI fail). Classic ignores a dead robot's commands.
+- `commands`: the command state loaded at the start of the turn (`performLoadCommands`, engine-spec §11.1). This includes the remaining values, adjust flags, max velocity and turn rate, `scan`, `io`, bullet commands (`id`, `power`, fire assist, `consumed`) and team messages (`sender`, `recipient`, `bytes`, and since classic 1.14.0 `consumed`). A replay of these drives the robocode-s engine without real robots. `null` for robots that are dead: their thread may still be finishing its last `execute` and replaces the command state at an unpredictable moment (this made CI fail). Classic ignores a dead robot's commands.
 - `remaining`: the remaining body/gun/radar turn and distance reported back at the end of the turn (`publishStatus`); `null` for dead robots, for the same reason.
 - `events`: every event the engine generates for the robot, in order, with all fields (radians; bullets with id, owner, victim, position, power and active flag). Classic only queues an event while the robot's thread runs, which is timing-dependent shortly after a death; delivery is the server's job in robocode-s. A late robot's `SkippedTurnEvent`s are among them, in the turn it woke in, after that turn's other events.
 - `actions` (only when something happened): what robot threads did to their robot in the turn, `drainEnergy` or `disable:<reason>` (`disable:SKIPPED_TOO_MANY_TURNS` for a robot over the skipped-turn limit).
@@ -69,7 +69,7 @@ Recording costs about 1% of the battle time.
 `crates/difftest` replays recordings in the robocode-s engine: it feeds each turn's recorded commands into the engine and compares robot states, bullets, remaining values and events bit for bit, reporting the first difference.
 
 ```sh
-tools/difftest/record-samples.sh /tmp/recordings          # 14 sample and test-robot battles, ~30 s
+tools/difftest/record-samples.sh /tmp/recordings          # 17 sample and test-robot battles, ~30 s
 cargo run --release -p robocode-s-difftest --bin replay -- /tmp/recordings/*.jsonl.gz
 ROBOCODES_RECORDINGS=/tmp/recordings cargo test -p robocode-s-difftest
 ```

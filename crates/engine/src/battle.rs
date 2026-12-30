@@ -14,7 +14,7 @@ use crate::utils::{
     is_near, normal_absolute_angle, normal_near_absolute_angle, normal_relative_angle,
 };
 use robocode_s_fdlibm as m;
-use robocode_s_geom::{Arc, Rect, scan_intersects};
+use robocode_s_geom::{Arc, Rect, scan_intersects, segments_intersect};
 use robocode_s_java_random::{JavaRandom, shuffle};
 use std::f64::consts::PI;
 
@@ -673,6 +673,10 @@ impl Bullet {
         let (dx13, dx21, dx43) = (x1 - x3, x2 - x1, x4 - x3);
         let (dy13, dy21, dy43) = (y1 - y3, y2 - y1, y4 - y3);
         let dn = dy43 * dx21 - dx43 * dy21;
+        if dn == 0.0 {
+            // Parallel: they meet only if they overlap on one line (classic 1.14.0).
+            return segments_intersect(self.line, other);
+        }
         let ua = (dx43 * dy13 - dy43 * dx13) / dn;
         let ub = (dx21 * dy13 - dy21 * dx13) / dn;
         (0.0..=1.0).contains(&ua) && (0.0..=1.0).contains(&ub)
@@ -1033,7 +1037,7 @@ impl Battle {
                 continue;
             }
             let (gun_heat, energy) = (self.robots[i].gun_heat, self.robots[i].energy);
-            if gun_heat > 0.0 || energy == 0.0 {
+            if gun_heat > 0.0 || energy < MIN_BULLET_POWER {
                 // (quirk) A bullet created earlier in this loop is never added.
                 return;
             }
@@ -1562,8 +1566,13 @@ impl Battle {
         if !self.robots[i].setup.team_robot {
             return;
         }
-        let messages = self.robots[i].commands.messages.clone();
-        for message in messages {
+        for m in 0..self.robots[i].commands.messages.len() {
+            let message = &mut self.robots[i].commands.messages[m];
+            if message.consumed {
+                continue;
+            }
+            message.consumed = true;
+            let message = message.clone();
             for member in self.teams[team].clone() {
                 if self.dispatch_to(i, member, message.recipient.as_deref()) {
                     self.robots[member].team_inbox.push(message.clone());

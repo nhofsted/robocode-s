@@ -11,7 +11,7 @@
 //! by its hash: an author's own robot), else downloaded from the rumble into its cache.
 
 use crate::track::{TrackBattle, TrackRobot};
-use robocode_s_engine::{BattleRules, ENGINE_VERSION};
+use robocode_s_engine::{BattleRules, ENGINE_VERSION, engine_name};
 use robocode_s_protocol::v1::{self, server_message};
 use robocode_s_runner::local::{Environment, prepare_with, run_local_battle};
 use robocode_s_server::{Connection, ServerConfig};
@@ -43,9 +43,10 @@ pub struct RumbleRobots {
 pub fn unavailable(battle: &TrackBattle) -> Option<String> {
     (battle.engine != ENGINE_VERSION).then(|| {
         format!(
-            "It ran with engine version {}; this robocode-s has engine version \
-             {ENGINE_VERSION}, where the battle would go differently.",
-            battle.engine
+            "It ran with engine {}; this robocode-s has engine {}, where the battle would go \
+             differently.",
+            engine_name(battle.engine),
+            engine_name(ENGINE_VERSION)
         )
     })
 }

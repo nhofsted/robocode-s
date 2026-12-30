@@ -77,7 +77,7 @@ pub fn init(program: &'static str) -> Option<PathBuf> {
     line(&format!(
         "started: version {}, engine {}, on {} {}",
         env!("CARGO_PKG_VERSION"),
-        robocode_s_engine::ENGINE_VERSION,
+        robocode_s_engine::engine_name(robocode_s_engine::ENGINE_VERSION),
         std::env::consts::OS,
         std::env::consts::ARCH
     ));

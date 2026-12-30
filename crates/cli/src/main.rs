@@ -42,7 +42,7 @@ fn main() -> ExitCode {
             println!(
                 "robocode-s {} (engine {}, protocol {}.{})",
                 env!("CARGO_PKG_VERSION"),
-                robocode_s_engine::ENGINE_VERSION,
+                robocode_s_engine::engine_name(robocode_s_engine::ENGINE_VERSION),
                 protocol.major,
                 protocol.minor
             );

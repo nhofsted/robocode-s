@@ -310,6 +310,7 @@ pub fn parse_commands(c: &Value) -> Commands {
                         .filter(|r| *r != "null")
                         .map(str::to_string),
                     bytes: hex(m["bytes"].as_str().unwrap_or("")),
+                    consumed: m["consumed"].as_bool().unwrap_or(false),
                 })
                 .collect()
         })

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The engine version handed out by default (the Lambdas override it with their build's).
-pub const DEFAULT_ENGINE_VERSION: u32 = 1;
+pub const DEFAULT_ENGINE_VERSION: u32 = 2;
 
 /// The Java that clients before every `clientJava` release run robots on (ADR 0033).
 pub const BASE_CLIENT_JAVA: u16 = 21;
@@ -17,7 +17,7 @@ pub const BASE_CLIENT_JAVA: u16 = 21;
 /// (`robocode_s_server::DETERMINISTIC_RULES`, which the Lambdas don't link). `GET info`
 /// reports it; a test in `rumble-client` keeps the two equal, as it does for the engine
 /// version.
-pub const DETERMINISTIC_RULES: u32 = 5;
+pub const DETERMINISTIC_RULES: u32 = 6;
 
 /// All tunables. Every field has a default, so a partial JSON object deserializes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(
             value,
             json!({
-                "engineVersion": 1,
+                "engineVersion": 2,
                 "minClient": "0.2.0",
                 "clientJava": [["0.2.11", 25]],
                 "paused": false,
@@ -506,7 +506,7 @@ mod tests {
     fn overrides_merge_key_by_key() {
         let config = Config::with_overrides(&json!({
             "paused": true,
-            "engineVersion": 2,
+            "engineVersion": 3,
             "divisions": {"melee": {"rounds": 20}},
             "batch": {"maxBattles": {"1v1": 5}},
             "admins": [1, 2],
@@ -515,7 +515,7 @@ mod tests {
         .unwrap();
         let defaults = Config::default();
         assert!(config.paused);
-        assert_eq!(config.engine_version, 2);
+        assert_eq!(config.engine_version, 3);
         assert_eq!(config.divisions.melee.rounds, 20);
         assert_eq!(config.divisions.melee.width, 1000);
         assert_eq!(config.divisions.one_vs_one, defaults.divisions.one_vs_one);

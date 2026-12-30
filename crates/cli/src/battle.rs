@@ -585,7 +585,7 @@ pub fn run(o: &Options) -> Result<(), String> {
         println!(
             "{} rounds, seed {seed}, {mode} mode, engine {}, sandbox {}\n",
             local.outcome.rounds,
-            robocode_s_engine::ENGINE_VERSION,
+            robocode_s_engine::engine_name(robocode_s_engine::ENGINE_VERSION),
             host.sandbox.report()
         );
         if !host.properties.is_empty() {

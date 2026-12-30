@@ -20,6 +20,9 @@ pub struct TeamMessage {
     /// `None` sends to all teammates.
     pub recipient: Option<String>,
     pub bytes: Vec<u8>,
+    /// Already dispatched. The battle goes on with a robot's last commands while it misses
+    /// turns, and since classic 1.14.0 that doesn't deliver the messages again.
+    pub consumed: bool,
 }
 
 /// The state a robot sends with every `execute`; the engine updates the remaining values

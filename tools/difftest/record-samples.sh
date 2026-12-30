@@ -54,6 +54,11 @@ record oversleeper-fire testbots.Oversleeper,sample.Fire 12 6 & pids+=($!)
 record slowstart500-walls testbots.SlowStart500,sample.Walls 13 3 & pids+=($!)
 record slowstart800-walls testbots.SlowStart800,sample.Walls 14 3 & pids+=($!)
 record slowstart1000-walls testbots.SlowStart1000,sample.Walls 15 3 & pids+=($!)
+# What classic 1.14.0 changed (ADR 0035): robots left with less than 0.1 energy, bullets that
+# meet head-on on one line, and messages of a team robot that misses turns.
+record lowenergy-duck testbots.LowEnergy,sample.SittingDuck 16 3 & pids+=($!)
+record headon testbots.HeadOn,testbots.HeadOn 17 3 & pids+=($!)
+record slowsenders-walls testbots.SlowSenders,sample.Walls 18 3 & pids+=($!)
 status=0
 for pid in "${pids[@]}"; do wait "$pid" || status=1; done
 exit $status

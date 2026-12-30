@@ -51,6 +51,7 @@ fn to_proto(c: &Commands) -> v1::RobotCommands {
         team_messages: c
             .messages
             .iter()
+            .filter(|m| !m.consumed)
             .map(|m| v1::TeamMessage {
                 sender: m.sender.clone(),
                 recipient: m.recipient.clone(),

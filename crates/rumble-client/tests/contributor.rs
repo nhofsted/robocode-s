@@ -299,7 +299,7 @@ fn an_engine_mismatch_refuses_to_start() {
     let Err(Fatal::Engine(why)) = Contributor::new(config) else {
         panic!("started");
     };
-    assert!(why.contains("engine version"), "{why}");
+    assert!(why.contains("ranks battles of engine"), "{why}");
     // Nothing but `info` was asked.
     assert!(server.requests().iter().all(|r| r.path == "/api/v1/info"));
 }

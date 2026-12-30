@@ -2782,6 +2782,7 @@ dependencies = [
  "base64",
  "flate2",
  "hmac",
+ "robocode-s-engine",
  "serde",
  "serde_json",
  "sha2",

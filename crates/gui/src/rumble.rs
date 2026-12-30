@@ -1611,8 +1611,8 @@ impl Rumble {
                 page.account = signed_in;
                 page.model.start_failed(
                     &Fatal::Engine(
-                        "the rumble ranks engine version 7, this robocode-s has 6: update \
-                         robocode-s"
+                        "the rumble ranks battles of engine 1.14.0, this robocode-s has engine \
+                         1.13.0: update robocode-s"
                             .into(),
                     ),
                     now,

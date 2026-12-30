@@ -7,7 +7,7 @@
 use robocode_s_engine::{Battle, BattleRules, BulletCommand, Commands, ENGINE_VERSION, RobotSetup};
 
 /// What the hash was when `ENGINE_VERSION` was last bumped.
-const FINGERPRINT: u64 = 16843308543051080932;
+const FINGERPRINT: u64 = 14454530015693415145;
 
 fn setup(name: &str) -> RobotSetup {
     RobotSetup {

@@ -228,7 +228,7 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
             Bucket::State,
             "state/config.json",
             &serde_json::to_vec(
-                &json!({"engineVersion": 1, "divisions": {"1v1": {"rounds": 3}},
+                &json!({"engineVersion": 2, "divisions": {"1v1": {"rounds": 3}},
                 // No random checks: the verification below is the only one.
                 "rep": {"startRate": 0.0, "floorRate": 0.0}}),
             )
@@ -237,11 +237,11 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
             None,
         )
         .unwrap();
-    let plan = plan_1v1(1);
+    let plan = plan_1v1(2);
     objects
         .put(
             Bucket::State,
-            "state/e1/1v1/plan.json.gz",
+            "state/e2/1v1/plan.json.gz",
             &plan.to_bytes(),
             "application/gzip",
             None,
@@ -344,7 +344,7 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
     );
 
     // work → results.
-    let response = get("work?engine=1&max=8&divisions=1v1", &token);
+    let response = get("work?engine=2&max=8&divisions=1v1", &token);
     assert_eq!(response.status, 200, "{:?}", response.value());
     let batch: WorkResponse = serde_json::from_slice(&response.body).unwrap();
     assert_eq!(batch.battles.len(), 8);
@@ -361,7 +361,7 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
     let marker = store.get_marker(&batch.batch_id).unwrap().unwrap();
     assert_eq!(marker.slots.len(), outcome.uploads.len());
     let hour = rumble_core::store::hour_key(clock.load(Ordering::SeqCst) / 1000);
-    let log = store.query_log(1, hour).unwrap();
+    let log = store.query_log(2, hour).unwrap();
     assert_eq!((log.len(), log[0].battles, log[0].seeds.len()), (1, 8, 8));
 
     // Upload the tracks to the presigned URLs, then confirm.
@@ -389,7 +389,7 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
     for slot in &slots {
         let id = rumble_core::slots::SlotId::parse(slot).unwrap();
         let item = store
-            .get_slots(1, Division::OneVsOne, &id.group.key())
+            .get_slots(2, Division::OneVsOne, &id.group.key())
             .unwrap()
             .unwrap();
         assert_eq!(item.entries[slot].status, SlotStatus::Filled);
@@ -401,7 +401,7 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
         serde_json::from_slice(&post("results", &token, &post_body).body).unwrap();
     assert!(again.duplicate);
     assert!(again.uploads.is_empty());
-    assert_eq!(store.query_log(1, hour).unwrap().len(), 1);
+    assert_eq!(store.query_log(2, hour).unwrap().len(), 1);
     assert_eq!(store.get_user("g501").unwrap().unwrap().battles, 8);
 
     // Verification: a verifier claims a check, runs it, and matches.
@@ -409,7 +409,7 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
     let battle_hash = sha_hex(format!("battle {seed} 0").as_bytes());
     store
         .put_verify(&VerifyItem {
-            engine: 1,
+            engine: 2,
             sort: format!("{:013}#b-old.0", clock.load(Ordering::SeqCst)),
             division: Division::OneVsOne,
             seed,
@@ -437,14 +437,14 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
         9,
         clock.load(Ordering::SeqCst) / 1000,
     );
-    let batch = get("work?engine=1&max=2&divisions=1v1", &verifier);
+    let batch = get("work?engine=2&max=2&divisions=1v1", &verifier);
     let batch: WorkResponse = serde_json::from_slice(&batch.body).unwrap();
     assert_eq!(batch.battles[0].kind, BattleKind::Verify);
     assert_eq!(batch.battles[0].seed, seed);
     let response = post("results", &verifier, &results(&batch));
     assert_eq!(response.status, 200, "{:?}", response.value());
     assert!(
-        store.query_verify(1, None, 10).unwrap().is_empty(),
+        store.query_verify(2, None, 10).unwrap().is_empty(),
         "matched and deleted"
     );
     assert_eq!(store.get_user("g502").unwrap().unwrap().reputation.rep, 61);

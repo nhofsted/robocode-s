@@ -275,9 +275,10 @@ fn mismatch(info: &v1::RunnerInfo) -> Option<String> {
     let engine = robocode_s_engine::ENGINE_VERSION;
     if info.engine_version != engine {
         return Some(format!(
-            "the agent has engine version {}, this server {engine}: run the same robocode-s \
-             release on both",
-            info.engine_version
+            "the agent has engine {}, this server engine {}: run the same robocode-s release \
+             on both",
+            robocode_s_engine::engine_name(info.engine_version),
+            robocode_s_engine::engine_name(engine)
         ));
     }
     let rules = crate::DETERMINISTIC_RULES;
