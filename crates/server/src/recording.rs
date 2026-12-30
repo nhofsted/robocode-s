@@ -10,7 +10,7 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use prost::Message;
-use robocode_s_engine::{Battle, ENGINE_VERSION};
+use robocode_s_engine::{Battle, ENGINE_VERSION, engine_name};
 use robocode_s_protocol::v1::{self, recording_entry::Entry};
 use robocode_s_protocol::{read_message, write_message};
 use std::fs::File;
@@ -77,8 +77,9 @@ pub fn check(snapshot: &v1::TurnSnapshot) -> u64 {
 pub fn engine_warning(recorded: u32) -> Option<String> {
     (recorded != 0 && recorded != ENGINE_VERSION).then(|| {
         format!(
-            "recorded with engine version {recorded}, this is version {ENGINE_VERSION}: \
-             the replay may differ from the battle"
+            "recorded with engine {}, this is engine {}: the replay may differ from the battle",
+            engine_name(recorded),
+            engine_name(ENGINE_VERSION)
         )
     })
 }
@@ -298,6 +299,6 @@ mod tests {
         assert_eq!(engine_warning(0), None);
         assert_eq!(engine_warning(ENGINE_VERSION), None);
         let warning = engine_warning(ENGINE_VERSION + 1).unwrap();
-        assert!(warning.contains("engine version"), "{warning}");
+        assert!(warning.contains("this is engine 1.14.0"), "{warning}");
     }
 }

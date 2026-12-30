@@ -15,6 +15,7 @@ use crate::results::Random;
 use crate::store::{Store, StoreResult, User, VerifyKind, rfc3339};
 use crate::token::{self, BatchBattle, BatchPayload, Keys};
 use crate::verify::{self, is_verifier};
+use robocode_s_engine::engine_name;
 use std::collections::{BTreeMap, HashMap};
 
 /// How long an instance skips the verification queue of a division after finding nothing
@@ -195,8 +196,9 @@ impl WorkServer {
             return Err(ApiError::new(
                 ErrorCode::EngineMismatch,
                 format!(
-                    "the rumble ranks engine version {engine}; this client has engine {}",
-                    query.engine
+                    "the rumble ranks engine {}; this client has engine {}",
+                    engine_name(engine),
+                    engine_name(query.engine)
                 ),
             ));
         }
@@ -541,6 +543,14 @@ mod tests {
         }
     }
 
+    /// The fixtures' engine version is 1, whatever this build has.
+    fn engine_1_config() -> Config {
+        Config {
+            engine_version: 1,
+            ..Config::default()
+        }
+    }
+
     #[test]
     fn masked_only_for_clients_with_pseudonyms() {
         let store = MemStore::new();
@@ -549,7 +559,7 @@ mod tests {
             division: Division::Masked,
             ..plan_1v1(vec![(1, 2, 3)])
         });
-        let config = Config::default();
+        let config = engine_1_config();
         let serve = |server: &mut WorkServer, pseudonyms: bool| {
             server
                 .serve(
@@ -600,7 +610,7 @@ mod tests {
             java: vec![(3, 25)],
             ..plan_1v1(vec![(1, 2, 5), (3, 4, 5)])
         });
-        let config = Config::default();
+        let config = engine_1_config();
         let serve = |server: &mut WorkServer, java: u16, seed: u8| {
             server
                 .serve(
@@ -641,7 +651,7 @@ mod tests {
         let store = MemStore::new();
         let mut server = WorkServer::new();
         server.set_plan(plan_1v1(vec![(1, 2, 3), (3, 4, 1)]));
-        let config = Config::default();
+        let config = engine_1_config();
         let work = server
             .serve(
                 &store,
@@ -718,7 +728,7 @@ mod tests {
         let store = MemStore::new();
         let mut server = WorkServer::new();
         server.set_plan(plan_melee());
-        let config = Config::default();
+        let config = engine_1_config();
         let work = server
             .serve(
                 &store,
@@ -748,7 +758,7 @@ mod tests {
     fn no_work_paused_and_engine_mismatch() {
         let store = MemStore::new();
         let mut server = WorkServer::new();
-        let config = Config::default();
+        let config = engine_1_config();
         let ask = |server: &mut WorkServer, config: &Config, q: &WorkQuery| {
             server.serve(&store, config, &keys(), &user(0), q, 25, NOW_MS, &[3; 32])
         };
@@ -776,7 +786,7 @@ mod tests {
         );
         let paused = Config {
             paused: true,
-            ..Config::default()
+            ..engine_1_config()
         };
         assert_eq!(
             ask(&mut server, &paused, &query(5, Division::ALL.to_vec())),
@@ -796,7 +806,7 @@ mod tests {
         let mut server = WorkServer::new();
         server.set_plan(plan_1v1(vec![(1, 2, 1000)]));
         server.set_plan(plan_melee());
-        let config = Config::default();
+        let config = engine_1_config();
         let mut melee = 0;
         for i in 0..1000u32 {
             let mut random = [0u8; 32];
@@ -910,7 +920,7 @@ mod tests {
             .unwrap();
         let mut server = WorkServer::new();
         server.set_plan(plan_1v1(vec![(1, 2, 5)]));
-        let config = Config::default();
+        let config = engine_1_config();
         let one_v_one = query(5, vec![Division::OneVsOne]);
 
         // Not a verifier: plan work only.
@@ -1064,7 +1074,7 @@ mod tests {
             .unwrap();
         let mut server = WorkServer::new();
         server.set_plan(plan_1v1(vec![(1, 2, 5)]));
-        let config = Config::default();
+        let config = engine_1_config();
 
         // An older client: the stage 1 check only; the tie-break stays unclaimed.
         let old = query(4, vec![Division::OneVsOne]);

@@ -23,13 +23,13 @@ fn small() -> Value {
 fn work_harness() -> Harness {
     let h = Harness::new(Some(small()));
     h.versions(1..=3);
-    h.put_plan(&plan_1v1(1));
+    h.put_plan(&plan_1v1(2));
     h
 }
 
 fn work(h: &Harness, token: &str, max: u32) -> WorkResponse {
     let response = h.get(
-        &format!("work?engine=1&max={max}&divisions=1v1&slots=2"),
+        &format!("work?engine=2&max={max}&divisions=1v1&slots=2"),
         token,
     );
     assert_eq!(response.status, 200, "{:?}", response.value());
@@ -107,7 +107,7 @@ fn rate_limits() {
     let token = h.user(1, 0);
     work(&h, &token, 2);
     // Work: one request per 10 s per token.
-    let again = h.get("work?engine=1&max=2", &token);
+    let again = h.get("work?engine=2&max=2", &token);
     assert_eq!(again.status, 429);
     assert_eq!(again.get("retry-after"), Some("10"));
     h.advance(10_000);
@@ -138,17 +138,17 @@ fn work_from_the_plan() {
     let h = Harness::new(Some(small()));
     let token = h.user(1, 0);
     // No plan yet: 204 with Retry-After.
-    let none = h.get("work?engine=1&max=5", &token);
+    let none = h.get("work?engine=2&max=5", &token);
     assert_eq!((none.status, none.get("retry-after")), (204, Some("60")));
     h.versions(1..=3);
-    h.put_plan(&plan_1v1(1));
+    h.put_plan(&plan_1v1(2));
     // The plan is checked again only after 60 s.
     h.advance(10_000);
-    assert_eq!(h.get("work?engine=1&max=5", &token).status, 204);
+    assert_eq!(h.get("work?engine=2&max=5", &token).status, 204);
     h.advance(60_000);
     let batch = work(&h, &token, 5);
     assert_eq!(batch.battles.len(), 5);
-    assert_eq!(batch.engine_version, 1);
+    assert_eq!(batch.engine_version, 2);
     assert!(
         batch
             .battles
@@ -159,14 +159,14 @@ fn work_from_the_plan() {
     assert_eq!(payload.uid, "g1");
     // Engine mismatch.
     h.advance(10_000);
-    let other = h.get("work?engine=2&max=5", &token);
+    let other = h.get("work?engine=3&max=5", &token);
     assert_eq!(
         (other.status, other.value()["error"].as_str()),
         (409, Some("engine_mismatch"))
     );
     h.advance(10_000);
     assert_eq!(
-        h.get("work?engine=1", &token).status,
+        h.get("work?engine=2", &token).status,
         400,
         "max is required"
     );
@@ -178,7 +178,7 @@ fn paused_rumble_gives_204() {
     h.versions(1..=3);
     h.put_plan(&plan_1v1(rumble_lambda::ENGINE_VERSION));
     let token = h.user(1, 0);
-    let response = h.get("work?engine=1&max=5", &token);
+    let response = h.get("work?engine=2&max=5", &token);
     assert_eq!(
         (response.status, response.get("retry-after")),
         (204, Some("300"))
@@ -191,7 +191,7 @@ fn verifiers_get_verification_work_first() {
     for i in 0..3 {
         h.store
             .put_verify(&VerifyItem {
-                engine: 1,
+                engine: 2,
                 sort: format!("000{i}#b-x.{i}"),
                 division: Division::OneVsOne,
                 seed: 42 + i,
@@ -235,7 +235,7 @@ fn verifiers_get_verification_work_first() {
     assert_eq!(batch.battles[0].seed, 42);
     let vids: Vec<u32> = batch.battles[0].bots.iter().map(|b| b.vid).collect();
     assert_eq!(vids, [2, 1]);
-    let item = h.store.get_verify(1, "0000#b-x.0").unwrap().unwrap();
+    let item = h.store.get_verify(2, "0000#b-x.0").unwrap().unwrap();
     assert_eq!(item.claimant.as_deref(), Some("g2"));
 }
 
@@ -259,7 +259,7 @@ fn results_slots_and_recordings() {
     assert_eq!(outcome.user.battles, 5);
     // The log item holds the 5 records.
     let hour = rumble_core::store::hour_key(h.now());
-    let log = h.store.query_log(1, hour).unwrap();
+    let log = h.store.query_log(2, hour).unwrap();
     assert_eq!((log.len(), log[0].battles), (1, 5));
 
     let with_top = batch.battles[..5]
@@ -269,7 +269,7 @@ fn results_slots_and_recordings() {
     assert!(with_top > 0, "the sampler gave no battle with vid 1");
     assert!(!outcome.uploads.is_empty());
     for upload in &outcome.uploads {
-        assert!(upload.url.contains("/rec/e1/1v1/t.Bot"), "{}", upload.url);
+        assert!(upload.url.contains("/rec/e2/1v1/t.Bot"), "{}", upload.url);
         assert_eq!(upload.headers["Cache-Control"], IMMUTABLE);
         assert_eq!(upload.headers["Content-Type"], "application/octet-stream");
         let bytes = track(&batch.batch_id, upload.index, upload.round);
@@ -283,7 +283,7 @@ fn results_slots_and_recordings() {
     assert!(
         presigned
             .iter()
-            .all(|(bucket, key, _)| *bucket == Bucket::Jars && key.starts_with("rec/e1/1v1/"))
+            .all(|(bucket, key, _)| *bucket == Bucket::Jars && key.starts_with("rec/e2/1v1/"))
     );
 
     // A repost: the same answer, fresh URLs for the unfilled slots.
@@ -294,7 +294,7 @@ fn results_slots_and_recordings() {
     assert_eq!(again.accepted, outcome.accepted);
     assert_eq!(again.rejected, outcome.rejected);
     assert_eq!(again.uploads.len(), outcome.uploads.len());
-    assert_eq!(h.store.query_log(1, hour).unwrap().len(), 1, "counted once");
+    assert_eq!(h.store.query_log(2, hour).unwrap().len(), 1, "counted once");
 
     // recordings/done: one missing, one with the wrong bytes, the rest uploaded.
     let keys_of: Vec<String> = presigned.iter().map(|(_, key, _)| key.clone()).collect();
@@ -1001,7 +1001,7 @@ fn nondeterministic_flag_and_repair_routes() {
 
     // A verification item of bot 1 is queued; an admin flags the bot; the item is not served.
     let queued = |sort: &str, bots: Vec<u32>| VerifyItem {
-        engine: 1,
+        engine: 2,
         sort: sort.into(),
         division: Division::OneVsOne,
         seed: 42,
@@ -1048,7 +1048,7 @@ fn nondeterministic_flag_and_repair_routes() {
         .filter(|b| b.kind == BattleKind::Verify)
         .count();
     assert_eq!(verify, 1, "only the item without the flagged bot");
-    assert!(h.store.get_verify(1, "0000#b-x.0").unwrap().is_none());
+    assert!(h.store.get_verify(2, "0000#b-x.0").unwrap().is_none());
 
     // Clearing the flag (no reason).
     let cleared = h.post(

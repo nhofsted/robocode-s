@@ -190,7 +190,8 @@ public final class RobotRandomness {
         // 3: work priced per kind of instruction and JDK call, new arrays per element (ADR 0026).
         // 4: a round's start allows classic's wait of 300 CPU constants, not unlimited work (ADR 0028).
         // 5: a late start of any round skips turns from turn 1 on, as classic 1.13.0 (ADR 0031).
-        return 5;
+        // 6: classic 1.14.0: no shot below 0.1 energy, refused by the robot side too (ADR 0035).
+        return 6;
     }
 
     /** Work counters, one per robot class loader (in classic: one per robot). */

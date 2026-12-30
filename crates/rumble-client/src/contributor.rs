@@ -14,7 +14,7 @@ use crate::battle::{Options, Outcome, Progress, Runner, check_engine, robot_name
 use crate::http::{Api, Error as ApiError};
 use crate::jars::{JarCache, JarError};
 use crate::tokenfile::now_iso;
-use robocode_s_engine::ENGINE_VERSION;
+use robocode_s_engine::{ENGINE_VERSION, engine_name};
 use rumble_core::api::{
     BattleResult, BattleStatus, ClientInfo, Failure, FailureReason, Info, Me,
     RECORDINGS_DONE_MAX_SLOTS, RecordingsDoneRequest, ResultsRequest, ResultsResponse, Tier,
@@ -920,9 +920,10 @@ impl Contributor {
             Ok(crate::http::Work::Batch(work)) => {
                 if work.engine_version != ENGINE_VERSION {
                     return Fetched::Fatal(Fatal::Engine(format!(
-                        "the rumble handed out a batch of engine version {}, this robocode-s \
-                         has {ENGINE_VERSION}: update robocode-s",
-                        work.engine_version
+                        "the rumble handed out a batch of engine {}, this robocode-s has \
+                         engine {}: update robocode-s",
+                        engine_name(work.engine_version),
+                        engine_name(ENGINE_VERSION)
                     )));
                 }
                 Fetched::Batch(Box::new(self.prepare(work)))

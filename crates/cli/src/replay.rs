@@ -59,7 +59,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             recording.header.engine,
             match recording.header.engine_version {
                 0 => String::new(),
-                v => format!(" (engine {v})"),
+                v => format!(" (engine {})", robocode_s_engine::engine_name(v)),
             },
             if unverified.is_empty() {
                 "replayed identically"

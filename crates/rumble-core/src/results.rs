@@ -20,6 +20,7 @@ use crate::store::{
 };
 use crate::token::{self, BatchBattle, BatchPayload, Keys, TokenError};
 use crate::verify::{self, Outcome, is_verifier, tier, verify_rate};
+use robocode_s_engine::engine_name;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -271,7 +272,11 @@ fn summary(user: &User, added: u64, config: &Config) -> UserSummary {
 fn engine_mismatch(theirs: u32, ours: u32) -> ApiError {
     ApiError::new(
         ErrorCode::EngineMismatch,
-        format!("the rumble ranks engine version {ours}; this batch is for engine {theirs}"),
+        format!(
+            "the rumble ranks engine {}; this batch is for engine {}",
+            engine_name(ours),
+            engine_name(theirs)
+        ),
     )
 }
 
@@ -751,7 +756,10 @@ mod tests {
     }
 
     fn config() -> Config {
-        let mut config = Config::default();
+        let mut config = Config {
+            engine_version: 1, // as in the fixtures
+            ..Config::default()
+        };
         config.divisions.one_vs_one.rounds = ROUNDS;
         config
     }

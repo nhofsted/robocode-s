@@ -1,6 +1,6 @@
 # robocode-s — Engine Specification
 
-Status: **Draft** · Reference: classic Robocode **1.13.0** (written from tag `v1.11.1`, whose battle rules later versions keep, apart from 1.12.0's bullet events with hidden names, §12.2, and 1.13.0's skipped turns, §11.3) · Last updated: 2026-12-12
+Status: **Draft** · Reference: classic Robocode **1.14.0** (written from tag `v1.11.1`, whose battle rules later versions keep, apart from 1.12.0's bullet events with hidden names, §12.2, 1.13.0's skipped turns, §11.3, and 1.14.0's low-energy shots, §8.1, bullets on one line, §8.4, and team messages, §7) · Last updated: 2026-12-30
 
 This document specifies the battle engine precisely enough to reimplement it bit-exactly (ADR 0003). It was written from the classic sources. Source references use the form `File.java:line` and point to 1.11.1:
 - `Battle`, `BaseBattle`: `robocode.battle/src/main/java/net/sf/robocode/battle/`
@@ -318,10 +318,12 @@ For a robot that is not dead:
 
       Here `dx = other.x - x` and `dy = other.y - y`. **Intersects** means: the other robot's bounding box intersects the line segment from the arc's center to the arc's start point (`Rectangle2D.intersectsLine` with the robocode outcode, §9.1), **or** `Arc2D.intersects(box)`.
 3. Also when `scan` is set: `turnedRadarWithGun = (lastGunHeading == lastRadarHeading) && (gunHeading == radarHeading)`; then `scan = false`. Droids get this too; they only skip the arc test.
-4. **Team messages:** for team robots, each message in `currentCommands` goes to every team member (in team order) for which `checkDispatchToMember` is true:
+4. **Team messages:** for team robots, each message in `currentCommands` that is not consumed yet is marked consumed and goes to every team member (in team order) for which `checkDispatchToMember` is true:
    - the member must be alive;
    - if the recipient is null, the member must not be the sender;
    - otherwise, the member's name or full class name must start with the recipient string.
+
+   (Until 1.13.0 messages had no consumed mark, so each turn the sender missed delivered them again.)
 5. `currentCommands = null`; the "last" headings are set to -1.
 
 Note: because scans happen after **all** robots moved, a robot sees the others at their end-of-turn positions.
@@ -335,7 +337,7 @@ Note: because scans happen after **all** robots moved, a robot sees the others a
 For each bullet command in the robot's command state, in order:
 1. If its power is NaN: skip it (with a warning).
 2. If it was already consumed: skip it.
-3. If `gunHeat > 0` or `energy == 0`: **stop processing** this turn. Remaining commands stay unconsumed.
+3. If `gunHeat > 0` or `energy < 0.1`: **stop processing** this turn. Remaining commands stay unconsumed. (Until 1.13.0 the test was `energy == 0`: a robot could fire the last of its energy, which disabled it. The robot side has the same test in `setFireImpl`.)
 4. `power = min(energy, min(max(p, 0.1), 3))`; `updateEnergy(-power)`; `gunHeat += getGunHeat(power)`.
 5. Create a bullet with the command's bullet id. Its heading is `gunHeading`, except: for robots that are **not** advanced robots, if `turnedRadarWithGun` (from the previous scan) and the command carries a valid fire-assist angle, the heading is that angle.
 6. Position `(x, y)`, i.e. the robot's position **before** this turn's move. State `FIRED`, frame 0. Mark the command consumed.
@@ -373,8 +375,9 @@ For each bullet `b` in the given shuffled list, with `b != this`, `b.owner != ow
 **Line intersection** (robocode's own formula): with this bullet's line `(x3,y3)-(x4,y4)` and `b`'s line `(x1,y1)-(x2,y2)`:
 - `dx13 = x1-x3`, `dx21 = x2-x1`, `dx43 = x4-x3` (y likewise);
 - `dn = dy43*dx21 - dx43*dy21`;
+- if `dn == 0` (the lines are parallel): they intersect if `Line2D.intersectsLine` says so, i.e. if they overlap on one line (since 1.14.0; before, never);
 - `ua = (dx43*dy13 - dy43*dx13) / dn`, `ub = (dx21*dy13 - dy21*dx13) / dn`;
-- they intersect if `0 <= ua <= 1 && 0 <= ub <= 1`. NaN from parallel lines yields false.
+- they intersect if `0 <= ua <= 1 && 0 <= ub <= 1`.
 
 Note: `b`'s line is from its **last** update. If `b` hasn't moved yet this turn, that is its previous segment. **(quirk)**
 
@@ -493,7 +496,7 @@ The command state is what a robot sends with every `execute`. It replaces the ro
 | body, gun, radar, scan and bullet colors | |
 | bullet commands | `power`, `bulletId`, fire-assist angle + validity, consumed |
 | `scan`, `moved`, `isIORobot`, `isTryingToPaint` | flags |
-| team messages | sender, recipient (null = all), serialized payload |
+| team messages | sender, recipient (null = all), serialized payload, consumed |
 | debug properties, graphics calls, output text | display only |
 
 Each round starts with a new command state that only keeps the colors (`RobotPeer.initializeRound`). That includes the robot side's record of whether `setAdjustRadarForRobotTurn` was called. While it wasn't, `setAdjustRadarForGunTurn(b)` also sets `adjustRadarForBodyTurn = b`. A robot that turns body adjustment off in one round, then only calls `setAdjustRadarForGunTurn(true)` in the next round, therefore has its radar adjusted for the body again (`catcat20.Matcha`).

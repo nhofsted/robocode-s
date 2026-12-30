@@ -199,6 +199,7 @@ pub fn version(vid: u32) -> VersionItem {
         nondeterministic: None,
         disagreements: 0,
         llm: None,
+        java: None,
     }
 }
 
@@ -223,6 +224,7 @@ pub fn plan_1v1(engine: u32) -> Plan {
         top: vec![1],
         slot_pairs: vec![],
         probation: vec![],
+        java: vec![],
     }
 }
 

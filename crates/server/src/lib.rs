@@ -68,7 +68,7 @@ pub const ROUND_START_NANOS: u64 = 756_000_000;
 /// own threads run on one virtual CPU per robot (ADR 0025). Version 3: work prices per kind
 /// (ADR 0026). Version 4: a round's start allows [`ROUND_START_NANOS`] (ADR 0028). Version 5:
 /// a late start of any round skips turns from turn 1 on, not only the first's (ADR 0031).
-pub const DETERMINISTIC_RULES: u32 = 5;
+pub const DETERMINISTIC_RULES: u32 = 6;
 
 /// How many turns late a robot's `Execute` for `turn` counts in deterministic mode, after
 /// `work` nanoseconds of counted work. As classic, which waits a budget for each robot each

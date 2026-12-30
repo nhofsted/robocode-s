@@ -232,7 +232,7 @@ fn run_refuses_another_engine() {
     let out = rumble(&dir, &["run", "--batches", "1", "--unsandboxed"]);
     assert!(!out.status.success());
     let err = text(&out.stderr);
-    assert!(err.contains("engine version"), "{err}");
+    assert!(err.contains("ranks battles of engine"), "{err}");
     assert!(server.requests().iter().all(|r| r.path == "/api/v1/info"));
 }
 

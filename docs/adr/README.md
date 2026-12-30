@@ -36,3 +36,4 @@
 | [0032](0032-masked-division.md) | Masked: 1v1 with the enemy's name hidden, ranked apart |
 | [0033](0033-robots-run-on-java-25.md) | Robots run on Java 25 |
 | [0034](0034-pseudonyms.md) | Pseudonyms: hidden enemy names that look like real robot names |
+| [0035](0035-classic-1-14-0.md) | Classic 1.14.0's battles, as engine version 2 |

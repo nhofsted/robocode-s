@@ -1473,6 +1473,7 @@ mod tests {
             nondeterministic: Some("threads".into()),
             disagreements: 2,
             llm: None,
+            java: None,
         };
         let item = version_item(&version);
         assert_eq!(item["sk"], s("V#rs"));

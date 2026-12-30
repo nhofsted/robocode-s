@@ -6,6 +6,7 @@ package io.github.nhofsted.robocodes.difftest;
 import net.sf.robocode.battle.BoundingRectangle;
 
 import java.awt.geom.Arc2D;
+import java.awt.geom.Line2D;
 import java.awt.geom.Point2D;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -28,6 +29,8 @@ import java.util.Random;
  *   <li>{@code start <x> <y> <w> <h> <start> <extent> <px> <py>}: {@code getStartPoint()};</li>
  *   <li>{@code scan <x> <y> <lastRadar> <radar> <ox> <oy> <result>}: classic's radar test, with the
  *       arc built as in {@code RobotPeer.scan} and the other robot's box at (ox, oy);</li>
+ *   <li>{@code segment <x1> <y1> <x2> <y2> <x3> <y3> <x4> <y4> <result>}: {@code Line2D.intersectsLine},
+ *       which classic 1.14.0 uses for the paths of bullets that are parallel;</li>
  *   <li>{@code bulk <kind> <seed> <count> <hash>}: random cases from {@code new Random(seed)}, hashed;
  *       the Rust test regenerates them.</li>
  * </ul>
@@ -57,6 +60,7 @@ public final class GeometryVectors {
             arcs();
             starts();
             scans();
+            segments();
             bulk();
         }
     }
@@ -346,6 +350,23 @@ public final class GeometryVectors {
                 double a = r.nextDouble() * 2 * Math.PI, v = 11 + r.nextDouble() * 8.7;
                 return lineIntersects(cx, cy, x1, y1, x1 + v * Math.sin(a), y1 + v * Math.cos(a));
             }
+            case "segment" -> {
+                // On a coarse grid: many share ends, touch, overlap or have no length.
+                double[] c = new double[8];
+                for (int i = 0; i < 8; i++) {
+                    c[i] = r.nextInt(6) * 0.7 + 100.1;
+                }
+                return segmentsIntersect(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+            }
+            case "headon" -> {
+                // The steps of two bullets that fly towards each other on one line.
+                double x = r.nextDouble() * 800, y = r.nextDouble() * 600;
+                double a = r.nextInt(3) == 0 ? r.nextInt(8) * Math.PI / 4 : r.nextDouble() * 2 * Math.PI;
+                double gap = r.nextDouble() * 60, v = 11 + r.nextDouble() * 8.7, w = 11 + r.nextDouble() * 8.7;
+                double sin = Math.sin(a), cos = Math.cos(a);
+                double ox = x + gap * sin, oy = y + gap * cos;
+                return segmentsIntersect(x, y, x + v * sin, y + v * cos, ox, oy, ox - w * sin, oy - w * cos);
+            }
             case "scan" -> {
                 double x = r.nextDouble() * 800, y = r.nextDouble() * 600;
                 double h = r.nextDouble() * 2 * Math.PI, d = (r.nextDouble() * 2 - 1) * Math.PI / 4;
@@ -368,9 +389,44 @@ public final class GeometryVectors {
         }
     }
 
+    static boolean segmentsIntersect(double x1, double y1, double x2, double y2,
+                                     double x3, double y3, double x4, double y4) {
+        return new Line2D.Double(x1, y1, x2, y2).intersectsLine(new Line2D.Double(x3, y3, x4, y4));
+    }
+
+    private static void segment(double x1, double y1, double x2, double y2,
+                                double x3, double y3, double x4, double y4) {
+        line("segment", x1, y1, x2, y2, x3, y3, x4, y4, segmentsIntersect(x1, y1, x2, y2, x3, y3, x4, y4));
+    }
+
+    private static void segments() {
+        double[][] steps = {{11, 0}, {0, 19.7}, {-14.3, 0}, {7.1, 7.1}, {12.3, -8.45}, {0, 0}};
+        for (double[] s : steps) {
+            double x = 100.1, y = 333.3;
+            for (double[] t : steps) {
+                // Along s's line, from well before its start to well past its end.
+                for (double at : new double[] {-2, -1, -0.5, 0, 0.25, 0.5, 1, 1.5, 2, 3}) {
+                    double ox = x + at * s[0], oy = y + at * s[1];
+                    segment(x, y, x + s[0], y + s[1], ox, oy, ox + t[0], oy + t[1]);
+                    segment(x, y, x + s[0], y + s[1], ox, oy, ox - t[0], oy - t[1]);
+                    for (int ulps = -2; ulps <= 2; ulps += 2) {
+                        // Off the line, and with ends that just touch or just miss.
+                        segment(x, y, x + s[0], y + s[1], step(ox, ulps), oy, ox - s[0], oy - s[1]);
+                        segment(x, y, x + s[0], y + s[1], ox, step(oy, ulps), ox - s[0], oy - s[1]);
+                        segment(x, y, x + s[0], y + s[1], step(ox, ulps), step(oy, ulps), ox + s[0], oy + s[1]);
+                    }
+                }
+            }
+            // A bullet that was just fired has its path at the origin, without length.
+            segment(x, y, x + s[0], y + s[1], 0, 0, 0, 0);
+            segment(0, 0, 0, 0, x, y, x + s[0], y + s[1]);
+            segment(-s[0], -s[1], s[0], s[1], 0, 0, 0, 0);
+        }
+    }
+
     private static void bulk() {
         int seed = 100;
-        for (String kind : new String[] {"box", "line", "scan", "arc", "ellipse"}) {
+        for (String kind : new String[] {"box", "line", "scan", "arc", "ellipse", "segment", "headon"}) {
             Random r = new Random(seed);
             long hash = 0xcbf29ce484222325L;
             for (int i = 0; i < BULK; i++) {

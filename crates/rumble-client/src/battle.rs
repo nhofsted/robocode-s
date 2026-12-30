@@ -7,7 +7,7 @@
 
 use crate::hash::{self, Digest32, RoundHasher};
 use crate::track::{self, Encoded};
-use robocode_s_engine::{BattleRules, ENGINE_VERSION};
+use robocode_s_engine::{BattleRules, ENGINE_VERSION, engine_name};
 use robocode_s_protocol::v1::{self, server_message};
 use robocode_s_runner::Sandbox;
 use robocode_s_runner::local::{Environment, host_info, prepare_with, run_local_battle};
@@ -34,9 +34,10 @@ const MAX_DETAIL: usize = 500;
 pub fn check_engine(info: &Info) -> Result<(), String> {
     if info.engine_version != ENGINE_VERSION {
         return Err(format!(
-            "the rumble ranks battles of engine version {}, this robocode-s has engine \
-             version {ENGINE_VERSION}: update robocode-s (or wait for the rumble to move to it)",
-            info.engine_version
+            "the rumble ranks battles of engine {}, this robocode-s has engine {}: update \
+             robocode-s (or wait for the rumble to move to it)",
+            engine_name(info.engine_version),
+            engine_name(ENGINE_VERSION)
         ));
     }
     if info.deterministic_rules != DETERMINISTIC_RULES {
@@ -822,7 +823,11 @@ mod tests {
         };
         assert!(check_engine(&info).is_ok());
         info.engine_version += 1;
-        assert!(check_engine(&info).unwrap_err().contains("engine version"));
+        assert!(
+            check_engine(&info)
+                .unwrap_err()
+                .contains("ranks battles of engine")
+        );
         info.engine_version -= 1;
         info.deterministic_rules += 1;
         assert!(check_engine(&info).is_err());

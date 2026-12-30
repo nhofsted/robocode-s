@@ -112,6 +112,7 @@ fn team_message_in(m: &v1::TeamMessage) -> engine::TeamMessage {
         sender: m.sender.clone(),
         recipient: m.recipient.clone(),
         bytes: m.payload.clone(),
+        consumed: false,
     }
 }
 

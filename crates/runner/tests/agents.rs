@@ -363,7 +363,7 @@ fn agents_with_the_wrong_token_certificate_or_version_are_refused() {
         (
             robocode_s_engine::ENGINE_VERSION + 1,
             robocode_s_server::DETERMINISTIC_RULES,
-            "engine version",
+            "the agent has engine",
         ),
         (
             robocode_s_engine::ENGINE_VERSION,

@@ -345,6 +345,36 @@ fn ieee_remainder_360(x: f64) -> f64 {
     }
 }
 
+/// `Line2D.intersectsLine` between two segments `(x1, y1, x2, y2)`: whether they share a
+/// point, ends included. Each segment's ends must lie on different sides of the other, or
+/// on it.
+pub fn segments_intersect(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
+    side(a, b.0, b.1) * side(a, b.2, b.3) <= 0 && side(b, a.0, a.1) * side(b, a.2, a.3) <= 0
+}
+
+/// The side of the segment a point is on: 1 or -1, and 0 on it. On its line but outside it,
+/// -1 before its start and 1 past its end, so that two such points on either side of the
+/// segment count as opposite and two on the same side don't.
+fn side((x1, y1, x2, y2): (f64, f64, f64, f64), px: f64, py: f64) -> i32 {
+    let (dx, dy) = (x2 - x1, y2 - y1);
+    let (px, py) = (px - x1, py - y1);
+    let mut s = px * dy - py * dx;
+    if s == 0.0 {
+        s = px * dx + py * dy;
+        if s > 0.0 {
+            // Not before the start: on the segment unless it is past the end.
+            s = ((px - dx) * dx + (py - dy) * dy).max(0.0);
+        }
+    }
+    if s > 0.0 {
+        1
+    } else if s < 0.0 {
+        -1
+    } else {
+        0
+    }
+}
+
 /// Classic's radar test (`RobotPeer.intersects`, engine-spec §7): the box meets the
 /// line from the arc's center to its start point, or the pie itself.
 pub fn scan_intersects(arc: &Arc, rect: &Rect) -> bool {

@@ -4,7 +4,7 @@
 //! `tools/difftest/.../GeometryVectors.java` (see there for the format).
 
 use robocode_s_fdlibm as fdlibm;
-use robocode_s_geom::{Arc, Rect, scan_intersects};
+use robocode_s_geom::{Arc, Rect, scan_intersects, segments_intersect};
 use robocode_s_java_random::JavaRandom;
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -72,6 +72,30 @@ fn bulk_case(kind: &str, r: &mut JavaRandom) -> bool {
                 y1,
                 x1 + v * fdlibm::sin(a),
                 y1 + v * fdlibm::cos(a),
+            )
+        }
+        "segment" => {
+            let mut c = [0.0; 8];
+            for v in &mut c {
+                *v = f64::from(r.next_int_bounded(6)) * 0.7 + 100.1;
+            }
+            segments_intersect((c[0], c[1], c[2], c[3]), (c[4], c[5], c[6], c[7]))
+        }
+        "headon" => {
+            let (x, y) = (r.next_double() * 800.0, r.next_double() * 600.0);
+            let a = if r.next_int_bounded(3) == 0 {
+                f64::from(r.next_int_bounded(8)) * PI / 4.0
+            } else {
+                r.next_double() * 2.0 * PI
+            };
+            let gap = r.next_double() * 60.0;
+            let v = 11.0 + r.next_double() * 8.7;
+            let w = 11.0 + r.next_double() * 8.7;
+            let (sin, cos) = (fdlibm::sin(a), fdlibm::cos(a));
+            let (ox, oy) = (x + gap * sin, y + gap * cos);
+            segments_intersect(
+                (x, y, x + v * sin, y + v * cos),
+                (ox, oy, ox - w * sin, oy - w * cos),
             )
         }
         "scan" => {
@@ -147,6 +171,12 @@ fn matches_java_awt_geom() {
             "line" => {
                 Rect::robot(d(f[1]), d(f[2])).intersects_line(d(f[3]), d(f[4]), d(f[5]), d(f[6]))
                     == (f[7] == "true")
+            }
+            "segment" => {
+                segments_intersect(
+                    (d(f[1]), d(f[2]), d(f[3]), d(f[4])),
+                    (d(f[5]), d(f[6]), d(f[7]), d(f[8])),
+                ) == (f[9] == "true")
             }
             "arc" => {
                 let arc = Arc {

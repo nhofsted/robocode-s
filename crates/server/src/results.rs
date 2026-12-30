@@ -147,7 +147,7 @@ pub fn csv(rows: &[Contestant]) -> String {
             c.firsts.to_string(),
             c.seconds.to_string(),
             c.thirds.to_string(),
-            robocode_s_engine::ENGINE_VERSION.to_string(),
+            robocode_s_engine::engine_name(robocode_s_engine::ENGINE_VERSION),
         ];
         out.push_str(&line.join(","));
         out.push('\n');
@@ -317,9 +317,9 @@ mod tests {
         );
         assert_eq!(
             lines[1],
-            "1,\"odd, \"\"name\"\"\",750,75,375,0,0,0,0,0,9,0,0,1"
+            "1,\"odd, \"\"name\"\"\",750,75,375,0,0,0,0,0,9,0,0,1.14.0"
         );
-        assert_eq!(lines[2], "2,sample.Fire,250,25,125,0,0,0,0,0,1,0,0,1");
+        assert_eq!(lines[2], "2,sample.Fire,250,25,125,0,0,0,0,0,1,0,0,1.14.0");
         assert_eq!(lines.len(), 3);
     }
 }

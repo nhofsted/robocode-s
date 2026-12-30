@@ -42,7 +42,7 @@ fn track() -> Vec<u8> {
         })
         .collect();
     encode(&Track {
-        engine_version: 1,
+        engine_version: 2,
         width: 800,
         height: 600,
         gun_cooling_milli: 100,
@@ -103,7 +103,7 @@ fn put(objects: &MemObjects, bucket: Bucket, key: &str, bytes: &[u8]) {
 fn world() -> World {
     let objects = Arc::new(MemObjects::new());
     let rankings = json!({"schema": 1, "rumble": "1v1", "generatedAt": "2026-12-04T00:00:00Z",
-        "engineVersion": 1, "bots": [row("a.Sitter", 1), row("b.Mover", 2)]});
+        "engineVersion": 2, "bots": [row("a.Sitter", 1), row("b.Mover", 2)]});
     put(
         &objects,
         Bucket::Site,
@@ -119,7 +119,7 @@ fn world() -> World {
         ("a.Sitter", "aaaa", "b.Mover", "bbbb", 0),
         ("b.Mover", "bbbb", "a.Sitter", "aaaa", 1),
     ] {
-        let index = json!({"schema": 1, "engine": 1, "bot": bot, "version": "1.0", "sha16": sha,
+        let index = json!({"schema": 1, "engine": 2, "bot": bot, "version": "1.0", "sha16": sha,
             "pairs": [{"opp": opp, "oppVersion": "1.0", "oppSha16": opp_sha, "rounds": rounds(me)}]});
         put(
             &objects,
@@ -133,7 +133,7 @@ fn world() -> World {
         put(
             &objects,
             Bucket::Jars,
-            &format!("rec/e1/1v1/a.Sitter_aaaa/b.Mover_bbbb/a-{i}.track"),
+            &format!("rec/e2/1v1/a.Sitter_aaaa/b.Mover_bbbb/a-{i}.track"),
             &track,
         );
     }
@@ -163,7 +163,7 @@ fn tags_from_recordings_cached_per_track() {
     let file: StyleTags = world.json(Bucket::Site, "data/v1/tags/1v1.json");
     assert_eq!(file.tags[0].id, "rammer");
     assert!(file.bots.is_empty());
-    let cache: FeatureCache = world.json(Bucket::State, "state/e1/tags/1v1.json");
+    let cache: FeatureCache = world.json(Bucket::State, "state/e2/tags/1v1.json");
     assert_eq!(cache.tracks.len(), 2);
     assert!(
         cache
@@ -202,7 +202,7 @@ fn tags_need_enough_rounds_and_respect_the_budget() {
             })
             .collect();
         let sha = if bot == "a.Sitter" { "aaaa" } else { "bbbb" };
-        let index = json!({"schema": 1, "engine": 1, "bot": bot, "version": "1.0",
+        let index = json!({"schema": 1, "engine": 2, "bot": bot, "version": "1.0",
             "sha16": sha, "pairs": pairs});
         put(
             &world.objects,
@@ -213,9 +213,9 @@ fn tags_need_enough_rounds_and_respect_the_budget() {
         for k in 0..5 {
             for i in 0..2 {
                 let key = if bot == "a.Sitter" {
-                    format!("rec/e1/1v1/a.Sitter_aaaa/b.Mover{k}_bbbb/a-{i}.track")
+                    format!("rec/e2/1v1/a.Sitter_aaaa/b.Mover{k}_bbbb/a-{i}.track")
                 } else {
-                    format!("rec/e1/1v1/a.Sitter{k}_aaaa/b.Mover_bbbb/a-{i}.track")
+                    format!("rec/e2/1v1/a.Sitter{k}_aaaa/b.Mover_bbbb/a-{i}.track")
                 };
                 put(&world.objects, Bucket::Jars, &key, &track);
             }
@@ -286,7 +286,7 @@ fn hiding_track(me: usize) -> Vec<u8> {
         })
         .collect();
     encode(&Track {
-        engine_version: 1,
+        engine_version: 2,
         width: 800,
         height: 600,
         gun_cooling_milli: 100,
@@ -312,13 +312,13 @@ fn shots_hidden_from_a_single_opponent_are_found_in_all_recordings() {
                 json!({"opp": opp, "oppVersion": "1.0", "oppSha16": "00ff", "rounds": rounds})
             })
             .collect();
-        let index = json!({"schema": 1, "engine": 1, "bot": "m.Hider", "version": "1.0",
+        let index = json!({"schema": 1, "engine": 2, "bot": "m.Hider", "version": "1.0",
             "sha16": "cccc", "pairs": pairs});
-        let seen = json!({"schema": 1, "engine": 1, "bot": "o.Opp01", "version": "1.0",
+        let seen = json!({"schema": 1, "engine": 2, "bot": "o.Opp01", "version": "1.0",
             "sha16": "00ff", "pairs": [{"opp": "m.Hider", "oppVersion": "1.0", "oppSha16": "cccc",
             "rounds": (0..4).map(|i| json!([format!("b-{i}"), i, "1", 100, 1 - hider])).collect::<Vec<_>>()}]});
         let rankings = json!({"schema": 1, "rumble": "1v1", "generatedAt": "2026-12-04T00:00:00Z",
-            "engineVersion": 1, "bots": [row("m.Hider", 1), row("o.Opp01", 2)]});
+            "engineVersion": 2, "bots": [row("m.Hider", 1), row("o.Opp01", 2)]});
         for (key, value) in [
             ("data/v1/rec/1v1/m.Hider.json", &index),
             ("data/v1/rec/1v1/o.Opp01.json", &seen),
@@ -331,7 +331,7 @@ fn shots_hidden_from_a_single_opponent_are_found_in_all_recordings() {
         let hiding = hiding_track(hider);
         for opp in &opponents {
             for i in 0..4 {
-                let key = format!("rec/e1/1v1/m.Hider_cccc/{opp}_00ff/b-{i}.track");
+                let key = format!("rec/e2/1v1/m.Hider_cccc/{opp}_00ff/b-{i}.track");
                 let hides = opp == "o.Opp01" && i == 3;
                 let bytes = if hides { &hiding } else { &plain };
                 put(&world.objects, Bucket::Jars, &key, bytes);
@@ -339,8 +339,8 @@ fn shots_hidden_from_a_single_opponent_are_found_in_all_recordings() {
         }
         // Both indexes list o.Opp01's rounds; they are read once.
         assert_eq!(world.run(u64::MAX).duels_read, 120);
-        let cache: DuelCache = world.json(Bucket::State, "state/e1/tags/1v1-duels.json");
-        let duels = &cache.pairings["rec/e1/1v1/m.Hider_cccc/o.Opp01_00ff"];
+        let cache: DuelCache = world.json(Bucket::State, "state/e2/tags/1v1-duels.json");
+        let duels = &cache.pairings["rec/e2/1v1/m.Hider_cccc/o.Opp01_00ff"];
         assert_eq!(duels.0.len(), 4);
         let [hides, other] = duels
             .1
@@ -433,14 +433,14 @@ fn many_tracks_are_read_in_overlapping_steps() {
         let list: Vec<serde_json::Value> = (0..rounds)
             .map(|i| json!([format!("r-{i}"), i, "1", 100, me]))
             .collect();
-        let index = json!({"schema": 1, "engine": 1, "bot": bot, "version": "1.0", "sha16": sha,
+        let index = json!({"schema": 1, "engine": 2, "bot": bot, "version": "1.0", "sha16": sha,
             "pairs": [{"opp": opp, "oppVersion": "1.0", "oppSha16": opp_sha, "rounds": list}]});
         let bytes = serde_json::to_vec(&index).unwrap();
         let key = format!("data/v1/rec/1v1/{bot}.json");
         put(&world.objects, Bucket::Site, &key, &bytes);
     }
     for i in (0..rounds).filter(|i| i % 100 != 7) {
-        let key = format!("rec/e1/1v1/a.Sitter_aaaa/b.Mover_bbbb/r-{i}.track");
+        let key = format!("rec/e2/1v1/a.Sitter_aaaa/b.Mover_bbbb/r-{i}.track");
         put(&world.objects, Bucket::Jars, &key, &track);
     }
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -449,8 +449,8 @@ fn many_tracks_are_read_in_overlapping_steps() {
     batch.services.objects = Box::new(NeedsRuntime(world.objects.clone()));
     let report: TagsReport = serde_json::from_value(batch.run(Mode::Tags).unwrap()).unwrap();
     assert_eq!((report.duels_read, report.duels_pending), (rounds, 0));
-    let cache: DuelCache = world.json(Bucket::State, "state/e1/tags/1v1-duels.json");
-    let duels = &cache.pairings["rec/e1/1v1/a.Sitter_aaaa/b.Mover_bbbb"];
+    let cache: DuelCache = world.json(Bucket::State, "state/e2/tags/1v1-duels.json");
+    let duels = &cache.pairings["rec/e2/1v1/a.Sitter_aaaa/b.Mover_bbbb"];
     assert_eq!(duels.0.len(), rounds);
     assert_eq!(
         Duel::from_array(duels.1[0].clone().try_into().unwrap()).rounds,

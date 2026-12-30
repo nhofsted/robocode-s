@@ -160,6 +160,7 @@ public final class OracleHooks {
                         .field("sender", String.valueOf(field(m, "sender")))
                         .field("recipient", String.valueOf(field(m, "recipient")))
                         .field("bytes", hex((byte[]) field(m, "message")))
+                        .field("consumed", (boolean) call(m, "isConsumed"))
                         .end();
             }
             json.endArray().end();

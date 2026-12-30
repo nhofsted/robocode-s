@@ -839,7 +839,9 @@ pub fn results_window(
                                 "txt",
                                 format!(
                                     "robocode-s engine {}\n\n{}",
-                                    robocode_s_engine::ENGINE_VERSION,
+                                    robocode_s_engine::engine_name(
+                                        robocode_s_engine::ENGINE_VERSION
+                                    ),
                                     results::table(&rows)
                                 ),
                             )],

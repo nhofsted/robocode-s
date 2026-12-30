@@ -121,7 +121,7 @@ impl World {
     fn state(&self) -> State {
         State::from_bytes(
             &self
-                .get(Bucket::State, &state_key(1, Division::OneVsOne))
+                .get(Bucket::State, &state_key(2, Division::OneVsOne))
                 .expect("pairings.bin"),
         )
         .unwrap()
@@ -166,6 +166,7 @@ fn version(vid: u32, bot: u32, version: &str, state: VersionState) -> VersionIte
         nondeterministic: None,
         disagreements: 0,
         llm: None,
+        java: None,
     }
 }
 
@@ -254,7 +255,7 @@ fn post(
         .collect();
     store
         .append_log(&LogItem {
-            engine: 1,
+            engine: 2,
             hour,
             sort: format!("{:013}#b-{uid}-{k}", (start + u64::from(k)) * 1000),
             uid: uid.to_string(),
@@ -437,7 +438,7 @@ pub fn run(world: &World, data_dir: &Path) {
     assert_same_pairings(&state, &expected_state(&first_two, &[]));
     let plan = Plan::from_bytes(
         &world
-            .get(Bucket::State, "state/e1/1v1/plan.json.gz")
+            .get(Bucket::State, "state/e2/1v1/plan.json.gz")
             .unwrap(),
     )
     .unwrap();
@@ -461,7 +462,7 @@ pub fn run(world: &World, data_dir: &Path) {
         Some(51)
     );
     // syn.Bot2 2.0 got its ten probation battles in the queue.
-    let queue = store.query_verify(1, None, 100).unwrap();
+    let queue = store.query_verify(2, None, 100).unwrap();
     assert_eq!(queue.len(), 10);
     assert!(queue.iter().all(|i| i.kind == VerifyKind::Probation
         && i.bots.len() == 2
@@ -471,7 +472,7 @@ pub fn run(world: &World, data_dir: &Path) {
     // The queue isn't filled again on the next run.
     world.set(T0 + 120);
     assert_eq!(world.plan().probation_items, 0);
-    assert_eq!(store.query_verify(1, None, 100).unwrap().len(), 10);
+    assert_eq!(store.query_verify(2, None, 100).unwrap().len(), 10);
 
     // ---- publish at 12:08. ----
     world.set(T0 + 180);
@@ -520,7 +521,7 @@ pub fn run(world: &World, data_dir: &Path) {
     assert!(mapped.deferred.is_empty());
     assert!(mapped.maps.iter().any(|m| m.rumble == "1v1"), "{mapped:?}");
     let map: StyleMap = world.json("data/v1/map/1v1.json");
-    assert_eq!(map.engine_version, 1);
+    assert_eq!(map.engine_version, 2);
     assert_eq!(map.bots.len() + map.unplaced.len(), rankings.bots.len());
     for bot in &map.bots {
         assert!(rankings.bots.iter().any(|r| r.id == bot.id));
@@ -532,7 +533,7 @@ pub fn run(world: &World, data_dir: &Path) {
         );
     }
     assert!(
-        world.get(Bucket::State, "state/e1/map/1v1.json").is_some(),
+        world.get(Bucket::State, "state/e2/map/1v1.json").is_some(),
         "the model is kept for the next run"
     );
     let again: MapReport =
@@ -600,7 +601,7 @@ pub fn run(world: &World, data_dir: &Path) {
     assert_eq!(report.bot_files_written, 50);
     assert!(
         world
-            .get(Bucket::State, "state/e1/snapshots/1v1/2026-10-24.json")
+            .get(Bucket::State, "state/e2/snapshots/1v1/2026-10-24.json")
             .is_some()
     );
     assert!(world.cdn.paths().contains(&"/data/v1/*".to_string()));
@@ -622,7 +623,7 @@ pub fn run(world: &World, data_dir: &Path) {
     world.plan();
     let plan = Plan::from_bytes(
         &world
-            .get(Bucket::State, "state/e1/1v1/plan.json.gz")
+            .get(Bucket::State, "state/e2/1v1/plan.json.gz")
             .unwrap(),
     )
     .unwrap();
@@ -630,7 +631,7 @@ pub fn run(world: &World, data_dir: &Path) {
     // publish wrote the slot pairs of the general 1v1 rumble; the plan carries them.
     let pairs: serde_json::Value = serde_json::from_slice(
         &world
-            .get(Bucket::State, "state/e1/1v1/slot-pairs.json")
+            .get(Bucket::State, "state/e2/1v1/slot-pairs.json")
             .unwrap(),
     )
     .unwrap();
@@ -642,7 +643,7 @@ pub fn run(world: &World, data_dir: &Path) {
     // ---- a crash after the plan file, before the state: the rerun folds hour 11 once. ----
     world.set(T0 + 3600);
     let before = world
-        .get(Bucket::State, &state_key(1, Division::OneVsOne))
+        .get(Bucket::State, &state_key(2, Division::OneVsOne))
         .unwrap();
     let report = world.plan();
     assert_eq!(report.hours, vec![2026102411]);
@@ -651,7 +652,7 @@ pub fn run(world: &World, data_dir: &Path) {
         .objects
         .put(
             Bucket::State,
-            &state_key(1, Division::OneVsOne),
+            &state_key(2, Division::OneVsOne),
             &before,
             "application/octet-stream",
             None,
@@ -670,9 +671,9 @@ pub fn run(world: &World, data_dir: &Path) {
     let v9 = store.get_version(9).unwrap().unwrap();
     let v1 = store.get_version(1).unwrap().unwrap();
     let dir = |v: &VersionItem| format!("{}_{}", v.bot, &v.sha256[..16]);
-    let rec7 = format!("rec/e1/1v1/{}/{}/a-0.track", dir(&v7), dir(&v9));
-    let rec1 = format!("rec/e1/1v1/{}/{}/b-1.track", dir(&v1), dir(&v9));
-    let rec_other = format!("rec/e1/1v1/{}/{}/a-0.track", dir(&v9), dir(&v9));
+    let rec7 = format!("rec/e2/1v1/{}/{}/a-0.track", dir(&v7), dir(&v9));
+    let rec1 = format!("rec/e2/1v1/{}/{}/b-1.track", dir(&v1), dir(&v9));
+    let rec_other = format!("rec/e2/1v1/{}/{}/a-0.track", dir(&v9), dir(&v9));
     for key in [&rec7, &rec1, &rec_other] {
         world
             .objects
@@ -712,7 +713,7 @@ pub fn run(world: &World, data_dir: &Path) {
     assert_eq!(ban.corrected, 3 * 60);
     let correction_hour = hour_key(world.now_ms() / 1000);
     let corrections: Vec<LogItem> = store
-        .query_log(1, correction_hour)
+        .query_log(2, correction_hour)
         .unwrap()
         .into_iter()
         .filter(|i| i.uid == SYSTEM_UID)
@@ -746,7 +747,7 @@ pub fn run(world: &World, data_dir: &Path) {
     let slot = "1v1.7.9.a.0".to_string();
     store
         .update_slots(
-            1,
+            2,
             Division::OneVsOne,
             "7#9",
             &[(slot.clone(), None)],
@@ -778,7 +779,7 @@ pub fn run(world: &World, data_dir: &Path) {
     assert!(world.objects.exists(Bucket::Jars, &rec_other).unwrap());
     assert!(
         store
-            .get_slots(1, Division::OneVsOne, "7#9")
+            .get_slots(2, Division::OneVsOne, "7#9")
             .unwrap()
             .is_none()
     );
@@ -841,7 +842,7 @@ pub fn run(world: &World, data_dir: &Path) {
     let other_slot = "1v1.9.9.a.0".to_string();
     store
         .update_slots(
-            1,
+            2,
             Division::OneVsOne,
             "9#9",
             &[(other_slot.clone(), None)],
@@ -883,18 +884,18 @@ pub fn run(world: &World, data_dir: &Path) {
     assert!(
         world
             .objects
-            .list(Bucket::Jars, "rec/e1/")
+            .list(Bucket::Jars, "rec/e2/")
             .unwrap()
             .is_empty(),
         "every recording is gone"
     );
     assert!(
         store
-            .get_slots(1, Division::OneVsOne, "9#9")
+            .get_slots(2, Division::OneVsOne, "9#9")
             .unwrap()
             .is_none()
     );
-    assert!(world.cdn.paths().contains(&"/rec/e1/*".to_string()));
+    assert!(world.cdn.paths().contains(&"/rec/e2/*".to_string()));
     let counted = posted
         .records
         .iter()

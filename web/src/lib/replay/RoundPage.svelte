@@ -6,6 +6,7 @@
 	import { downloadTrack, type TrackBattle } from './download.ts';
 	import { TrackError, fetchTrack } from './fetch.ts';
 	import { formatBytes, formatCount } from '../rumble/format.ts';
+	import { engineName } from '../rumble/engine.ts';
 	import type { BotColors } from '../rumble/types.ts';
 
 	interface Link {
@@ -109,7 +110,7 @@
 			<dt>Seed</dt>
 			<dd class="mono">{seed}</dd>
 			<dt>Engine</dt>
-			<dd class="mono">e{engine}</dd>
+			<dd class="mono">{engineName(engine)}</dd>
 		</dl>
 		<p>
 			Rumble battles run in <a href={resolve('/docs/robot-development/deterministic-mode')}>deterministic mode</a>:

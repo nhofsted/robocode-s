@@ -883,8 +883,9 @@ impl App {
             return Err(ApiError::new(
                 ErrorCode::EngineMismatch,
                 format!(
-                    "the rumble ranks engine version {engine}; this batch is for engine {}",
-                    payload.e
+                    "the rumble ranks engine {}; this batch is for engine {}",
+                    robocode_s_engine::engine_name(engine),
+                    robocode_s_engine::engine_name(payload.e)
                 ),
             ));
         }
