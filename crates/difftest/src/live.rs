@@ -5,7 +5,7 @@
 //! deterministic mode the result must be identical to classic: every turn's state, and the
 //! turns each robot skipped (its `SkippedTurnEvent`s).
 
-use crate::{RACE, classic_race, compare_snapshot, load, rounds, rules, setups, states};
+use crate::{RACE, classic_race, compare_snapshot, lines, load, rules, setups};
 use robocode_s_protocol::v1::{self, server_message};
 use robocode_s_runner::JavaHost;
 use robocode_s_runner::housekeeping::keep_battles;
@@ -25,9 +25,8 @@ pub fn live_battle(
     work: &Path,
     pool: Option<&Arc<Pool>>,
 ) -> Result<String, String> {
-    let lines = load(recording);
-    let header = &lines[0];
-    let rounds = rounds(&lines);
+    // Only the header until the battle is over: the robots need the memory.
+    let header = &lines(recording).next().ok_or("an empty recording")?;
     let infos = header["robotInfo"].as_array().cloned().unwrap_or_default();
     let setups = setups(header);
     let robots: Vec<LocalRobot> = setups
@@ -117,25 +116,32 @@ pub fn live_battle(
         }
         let _ = std::fs::write(battle.dir.join(format!("output-{i}.txt")), text);
     }
-    let states = states(&rounds);
-    for (snapshot, line) in snapshots.iter().zip(&states) {
-        if let Err(e) = compare_snapshot(snapshot, line) {
+    let mut states = 0;
+    let mut skipped = vec![Vec::new(); names.len()];
+    for line in lines(recording) {
+        if line["type"] != "roundStart" && line["type"] != "turn" {
+            continue;
+        }
+        add_skipped_turns(&line, &mut skipped);
+        if let Some(snapshot) = snapshots.get(states)
+            && let Err(e) = compare_snapshot(snapshot, &line)
+        {
             let round = line["round"].as_i64().unwrap_or(-1);
             let turn = line["turn"].as_i64().unwrap_or(0);
-            return Err(match classic_race(&lines, round, turn) {
+            return Err(match classic_race(&load(recording), round, turn) {
                 Some(race) => format!("{RACE}: {race}; {e}"),
                 None => format!("{e}{stderr}"),
             });
         }
+        states += 1;
     }
-    if states.len() != snapshots.len() {
+    if states != snapshots.len() {
         return Err(format!(
             "{} states recorded, the live battle produced {} snapshots{stderr}",
-            states.len(),
+            states,
             snapshots.len()
         ));
     }
-    let skipped = skipped_turns(&lines, names.len());
     for (i, (classic, server)) in skipped.iter().zip(&local.outcome.skipped_turns).enumerate() {
         if classic != server {
             let first = classic
@@ -167,21 +173,21 @@ pub fn live_battle(
     ))
 }
 
-/// The (round, turn)s each robot got a `SkippedTurnEvent` for in classic's recording, in order.
-fn skipped_turns(lines: &[serde_json::Value], robots: usize) -> Vec<Vec<(i32, i64)>> {
-    let mut skipped = vec![Vec::new(); robots];
-    for line in lines.iter().filter(|l| l["type"] == "turn") {
-        let round = line["round"].as_i64().unwrap_or(-1) as i32;
-        for (i, events) in line["events"].as_array().into_iter().flatten().enumerate() {
-            for e in events.as_array().into_iter().flatten() {
-                if e["type"] == "SkippedTurnEvent"
-                    && let Some(turn) = e["skippedTurn"].as_i64()
-                    && i < robots
-                {
-                    skipped[i].push((round, turn));
-                }
+/// Adds the (round, turn)s each robot got a `SkippedTurnEvent` for in a line of classic's
+/// recording.
+fn add_skipped_turns(line: &serde_json::Value, skipped: &mut [Vec<(i32, i64)>]) {
+    if line["type"] != "turn" {
+        return;
+    }
+    let round = line["round"].as_i64().unwrap_or(-1) as i32;
+    let events = line["events"].as_array().into_iter().flatten();
+    for (events, skipped) in events.zip(skipped) {
+        for e in events.as_array().into_iter().flatten() {
+            if e["type"] == "SkippedTurnEvent"
+                && let Some(turn) = e["skippedTurn"].as_i64()
+            {
+                skipped.push((round, turn));
             }
         }
     }
-    skipped
 }
