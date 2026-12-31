@@ -15,7 +15,8 @@ export const load: PageLoad = async ({ fetch, params }) => {
 	]);
 	const summary = index.rumbles.find((r) => r.id === params.rumble);
 	if (!summary) error(404, `No rumble ${params.rumble}.`);
-	const siblings = index.rumbles.filter((r) => r.division === summary.division);
+	// AI and Human have no map of their own: their bots are on the division's.
+	const siblings = index.rumbles.filter((r) => r.division === summary.division && !r.authors);
 	// Tags are optional: the map works without them.
 	const tags = await loadTags(fetch, summary.division).catch((e: unknown): StyleTags | null => {
 		if (isHttpError(e) && e.status === 404) return null;

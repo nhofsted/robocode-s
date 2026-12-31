@@ -382,6 +382,11 @@ impl LlmUse {
         }
     }
 
+    /// Whether an LLM wrote the robot or helped write it.
+    pub fn used(self) -> bool {
+        matches!(self, LlmUse::Assisted | LlmUse::Generated)
+    }
+
     pub fn parse(s: &str) -> Option<LlmUse> {
         match s {
             "none" => Some(LlmUse::None),

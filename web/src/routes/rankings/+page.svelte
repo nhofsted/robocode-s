@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import SampleNotice from '#lib/components/SampleNotice.svelte';
 	import UpdateTimes from '#lib/components/UpdateTimes.svelte';
-	import { CLASS_NAMES, DIVISION_NAMES, DIVISION_ORDER, formatCount } from '#lib/rumble/format.ts';
+	import { DIVISION_NAMES, DIVISION_ORDER, className, formatCount, inSiteOrder } from '#lib/rumble/format.ts';
 	import type { Division, RumbleSummary } from '#lib/rumble/types.ts';
 	import type { PageProps } from './$types';
 
@@ -19,7 +19,7 @@
 	const groups = $derived(
 		DIVISION_ORDER.map((division) => ({
 			division,
-			rumbles: data.index.rumbles.filter((r) => r.division === division)
+			rumbles: inSiteOrder(data.index.rumbles.filter((r) => r.division === division))
 		})).filter((g) => g.rumbles.length > 0)
 	);
 
@@ -43,7 +43,7 @@
 				<ul>
 					{#each g.rumbles as r (r.id)}
 						<li>
-							<a href={href(r)}>{CLASS_NAMES[r.weightClass]}</a>
+							<a href={href(r)}>{className(r)}</a>
 							<span class="mono muted">
 								{formatCount(r.bots)} bots · {formatCount(r.battles)} battles
 							</span>
@@ -62,7 +62,13 @@
 		gap: 1rem;
 		margin-top: 1.5rem;
 	}
+	/* Name, description and list are rows the panels share, so the lists start level when a
+	   description wraps. */
 	section {
+		display: grid;
+		grid-row: span 3;
+		grid-template-rows: subgrid;
+		row-gap: 0;
 		padding: 1rem 1.2rem;
 	}
 	h2 {

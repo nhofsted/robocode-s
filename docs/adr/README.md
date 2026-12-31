@@ -38,3 +38,4 @@
 | [0034](0034-pseudonyms.md) | Pseudonyms: hidden enemy names that look like real robot names |
 | [0035](0035-classic-1-14-0.md) | Classic 1.14.0's battles, as engine version 2 |
 | [0036](0036-old-results-fade-after-an-engine-change.md) | After an engine change, the old results fade out |
+| [0037](0037-ai-and-human-rumbles.md) | AI and Human: divisions ranked among the bots written with an LLM, and among the others |

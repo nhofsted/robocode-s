@@ -153,6 +153,17 @@ export function createFixtures(options: FixtureOptions = {}): Fixtures {
 			);
 			rumbles.set(id, buildRumble(id, d.division, weightClass, d, members, seed, now));
 		}
+		// AI: the division's bots that declare an LLM wrote them or helped; Human: the others.
+		if (d.classes.length === 1) continue;
+		for (const authors of ['ai', 'human'] as const) {
+			const id = `${d.division}-${authors}`;
+			const members = rumbles
+				.get(d.division)!
+				.members.filter((b) => ['assisted', 'generated'].includes(b.versions[0].llm?.use ?? '') === (authors === 'ai'));
+			const state = buildRumble(id, d.division, 'mega', d, members, seed, now);
+			state.summary.authors = authors;
+			rumbles.set(id, state);
+		}
 	}
 
 	const generatedAt = now.toISOString();

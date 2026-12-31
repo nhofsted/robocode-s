@@ -19,21 +19,35 @@ describe('fixtures', () => {
 			'1v1-mini',
 			'1v1-micro',
 			'1v1-nano',
+			'1v1-ai',
+			'1v1-human',
 			'melee',
 			'melee-mini',
 			'melee-micro',
 			'melee-nano',
+			'melee-ai',
+			'melee-human',
 			'teams',
 			'twinduel',
 			'masked',
 			'masked-mini',
 			'masked-micro',
-			'masked-nano'
+			'masked-nano',
+			'masked-ai',
+			'masked-human'
 		]);
 		// Masked ranks the bots of 1v1.
 		const bots = (id: string) => index.rumbles.find((r) => r.id === id)!.bots;
 		expect(bots('masked')).toBe(bots('1v1'));
 		expect(bots('masked-nano')).toBe(bots('1v1-nano'));
+	});
+
+	it.each(['1v1', 'masked', 'melee'])('split the bots of %s into AI and Human', (division) => {
+		const rows = (id: string) => (fixtures.get(`rankings/${id}.json`) as Rankings).bots;
+		const ids = (of: Rankings['bots']) => of.map((r) => r.id).sort();
+		const declared = (r: Rankings['bots'][number]) => r.llm?.use === 'assisted' || r.llm?.use === 'generated';
+		expect(ids(rows(`${division}-ai`))).toEqual(ids(rows(division).filter(declared)));
+		expect(ids(rows(`${division}-human`))).toEqual(ids(rows(division).filter((r) => !declared(r))));
 	});
 
 	it('rank by APS, best first, with ranks 1..n', () => {

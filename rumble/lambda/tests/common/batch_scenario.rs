@@ -11,8 +11,10 @@
 
 use rumble_core::api::UserUpdateRequest;
 use rumble_core::bots;
-use rumble_core::data::{Archive, BotDetails, Contributors, Rankings, RumbleIndex, VersionDetails};
-use rumble_core::ids::{Division, WeightClass};
+use rumble_core::data::{
+    Archive, BotDetails, Contributors, Llm, LlmUse, Rankings, RumbleIndex, VersionDetails,
+};
+use rumble_core::ids::{Authors, Division, WeightClass};
 use rumble_core::map::StyleMap;
 use rumble_core::plan::Plan;
 use rumble_core::record::{Entry, Record};
@@ -165,7 +167,13 @@ fn version(vid: u32, bot: u32, version: &str, state: VersionState) -> VersionIte
         released: None,
         nondeterministic: None,
         disagreements: 0,
-        llm: None,
+        llm: match bot {
+            10 => Some(LlmUse::Generated),
+            20 => Some(LlmUse::Assisted),
+            30 => Some(LlmUse::None),
+            _ => None,
+        }
+        .map(|usage| Llm { usage, model: None }),
         java: None,
     }
 }
@@ -488,15 +496,28 @@ pub fn run(world: &World, data_dir: &Path) {
             "1v1-mini",
             "1v1-micro",
             "1v1-nano",
+            "1v1-ai",
+            "1v1-human",
             "masked",
             "masked-mini",
             "masked-micro",
-            "masked-nano"
+            "masked-nano",
+            "masked-ai",
+            "masked-human"
         ]
     );
     assert_eq!(index.rumbles[0].bots, 50);
-    assert_eq!(index.rumbles[4].bots, 50);
-    assert_eq!(index.rumbles[4].battles, 0);
+    assert_eq!(index.rumbles[6].bots, 50);
+    assert_eq!(index.rumbles[6].battles, 0);
+    // The AI rumble ranks the declared bots by the division's battles.
+    assert_eq!(index.rumbles[0].authors, None);
+    assert_eq!(index.rumbles[4].authors, Some(Authors::Ai));
+    assert_eq!(index.rumbles[5].authors, Some(Authors::Human));
+    assert_eq!(index.rumbles[5].bots, 48);
+    let auto: Rankings = world.json("data/v1/rankings/1v1-ai.json");
+    let mut members: Vec<&str> = auto.bots.iter().map(|r| r.id.as_str()).collect();
+    members.sort_unstable();
+    assert_eq!(members, vec!["syn.Bot10", "syn.Bot20"]);
     let rankings: Rankings = world.json("data/v1/rankings/1v1.json");
     assert_eq!(rankings.bots.len(), 50);
     assert_eq!(rankings.bots[0].rank, 1);

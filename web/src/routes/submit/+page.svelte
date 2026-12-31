@@ -163,8 +163,9 @@
 					{/each}
 				</p>
 				<p class="muted small">
-					A 1v1 bot is in Masked too, with the enemy's name hidden. Teams and twin duel are not
-					open yet.
+					A 1v1 bot is in Masked too, with the enemy's name hidden. A bot whose properties
+					<a href={resolve('/docs/robot-development/release') + '#declaring-llm-use'}>declare LLM use</a>
+					is in its divisions' AI rankings, others in Human. Teams and twin duel are not open yet.
 				</p>
 			</fieldset>
 

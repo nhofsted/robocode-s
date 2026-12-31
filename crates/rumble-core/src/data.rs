@@ -8,7 +8,7 @@
 //! Division and rumble ids are plain strings here: the files also carry the `teams` and
 //! `twinduel` divisions, which `ids::Division` does not know yet.
 
-use crate::ids::WeightClass;
+use crate::ids::{Authors, WeightClass};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -38,10 +38,13 @@ pub struct RumbleIndex {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RumbleSummary {
-    /// Rumble id: the division, plus `-<class>` for the weight-class rumbles.
+    /// Rumble id: the division, plus `-<class>` for the weight-class rumbles, `-ai` or `-human`.
     pub id: String,
     pub division: String,
     pub weight_class: WeightClass,
+    /// The AI and Human rumbles: only bots by these authors are ranked (additive, ADR 0037).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authors: Option<Authors>,
     /// Bots currently ranked.
     pub bots: u32,
     /// Battles that count towards the current rankings.
