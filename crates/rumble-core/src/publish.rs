@@ -169,6 +169,7 @@ impl RumbleRun {
             id: self.id.to_string(),
             division: self.id.division.as_str().to_string(),
             weight_class: self.id.class,
+            authors: self.id.authors,
             bots: self.metrics.members.len() as u32,
             battles,
             rounds: division.rounds,
@@ -194,7 +195,8 @@ fn round2(x: f64) -> f64 {
 }
 
 /// Computes a rumble (§15 step 3) from its division's state: members are the division's
-/// ranked versions of the rumble's class or below; `rankWeekAgo` from the snapshot of a
+/// ranked versions of the rumble's class or below (in the AI and Human rumbles, by those
+/// authors); `rankWeekAgo` from the snapshot of a
 /// week ago.
 pub fn compute_rumble(
     id: RumbleId,
@@ -206,6 +208,7 @@ pub fn compute_rumble(
         .ranked(id.division)
         .into_iter()
         .filter(|v| metrics::is_member(id.division, v.class, id))
+        .filter(|v| id.authors.is_none_or(|a| a.contain(v.llm.as_ref())))
         .filter_map(|v| {
             let bot = catalog.bots.get(&v.bot)?;
             Some(Member {
@@ -592,7 +595,8 @@ pub fn rankings_key(rumble: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::WeightClass;
+    use crate::api::{Llm, LlmUse};
+    use crate::ids::{Authors, WeightClass};
     use crate::record::{Entry, Record};
     use crate::store::Reputation;
 
@@ -774,6 +778,87 @@ mod tests {
             expired_snapshots(&keys, "2026-10-24"),
             vec![keys[0].clone()]
         );
+    }
+
+    #[test]
+    fn ai_and_human_rank_the_bots_by_their_declaration() {
+        let declared = |vid, name: &str, usage: Option<LlmUse>| VersionItem {
+            llm: usage.map(|usage| Llm { usage, model: None }),
+            ..version(vid, name, WeightClass::Mega, VersionState::Active)
+        };
+        let versions = vec![
+            declared(1, "a.A", Some(LlmUse::Generated)),
+            declared(2, "b.B", Some(LlmUse::Assisted)),
+            declared(3, "c.C", Some(LlmUse::None)),
+            declared(4, "d.D", None),
+            // Its ranked version declares nothing; the retired one doesn't count.
+            VersionItem {
+                state: VersionState::Retired,
+                ..declared(5, "e.E", Some(LlmUse::Generated))
+            },
+            declared(6, "e.E", None),
+        ];
+        let mut bots = BTreeMap::new();
+        for (id, vids, current) in [
+            ("a.A", vec![1], 1),
+            ("b.B", vec![2], 2),
+            ("c.C", vec![3], 3),
+            ("d.D", vec![4], 4),
+            ("e.E", vec![6, 5], 6),
+        ] {
+            bots.insert(id.to_string(), bot(id, vids, current, None));
+        }
+        let mut state = State::new(1, Division::OneVsOne, 0);
+        battle(&mut state, 1, 2, 40.0);
+        battle(&mut state, 1, 3, 90.0);
+        battle(&mut state, 2, 4, 20.0);
+        let run_by = |authors, versions: &[VersionItem]| {
+            let catalog = Catalog {
+                versions,
+                bots: &bots,
+                owners: &BTreeMap::new(),
+                flags: &FlagMap::default(),
+            };
+            compute_rumble(
+                RumbleId::by(authors, Division::OneVsOne),
+                &catalog,
+                &state,
+                None,
+            )
+        };
+        let run = |versions: &[VersionItem]| run_by(Authors::Ai, versions);
+        // Human has all the others, declared `none` or not declared.
+        let human = run_by(Authors::Human, &versions);
+        let ids: Vec<_> = human
+            .metrics
+            .members
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["c.C", "d.D", "e.E"]);
+        let auto = run(&versions);
+        let rankings = auto.metrics.rankings("1v1-ai", "t", 1);
+        // Only their own battle counts: a.A leads 1v1 but lost to b.B.
+        let rows: Vec<_> = rankings
+            .bots
+            .iter()
+            .map(|r| (r.id.as_str(), r.metrics.aps))
+            .collect();
+        assert_eq!(rows, vec![("b.B", 60.0), ("a.A", 40.0)]);
+        let summary = auto.summary(&Config::default(), &state, 1);
+        assert_eq!(
+            (summary.id.as_str(), summary.division.as_str()),
+            ("1v1-ai", "1v1")
+        );
+        assert_eq!((summary.bots, summary.battles), (2, 1));
+        assert_eq!(summary.authors, Some(Authors::Ai));
+        // A single member is ranked without pairings.
+        let alone = run(&versions[..1]);
+        let rows = alone.metrics.rankings("1v1-ai", "t", 1).bots;
+        assert_eq!((rows.len(), rows[0].rank, rows[0].pairings), (1, 1, 0));
+        serde_json::to_string(&rows).unwrap();
+        // Without members it isn't published.
+        assert!(run(&versions[2..4]).metrics.members.is_empty());
     }
 
     #[test]

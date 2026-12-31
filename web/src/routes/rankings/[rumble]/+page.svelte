@@ -8,8 +8,9 @@
 	import UpdateTimes from '#lib/components/UpdateTimes.svelte';
 	import { tankColors } from '#lib/components/tank-colors.ts';
 	import {
-		CLASS_NAMES,
+		DIVISION_NAMES,
 		METRICS,
+		className,
 		compareBy,
 		formatCount,
 		formatNumber,
@@ -75,16 +76,30 @@
 	<SampleNotice />
 
 	{#if data.siblings.length > 1}
-		<nav class="classes" aria-label="Weight class">
+		<nav class="classes" aria-label="Weight class or authors">
 			{#each data.siblings as s (s.id)}
 				<a
 					href={resolve('/rankings/[rumble]', { rumble: s.id })}
 					aria-current={s.id === data.rankings.rumble ? 'page' : undefined}
 				>
-					{CLASS_NAMES[s.weightClass]}
+					{className(s)}
 				</a>
 			{/each}
 		</nav>
+	{/if}
+
+	{#if data.summary?.authors}
+		<p class="about">
+			{#if data.summary.authors === 'ai'}
+				{DIVISION_NAMES[data.summary.division]} among the bots written by a large language model or
+				with its help, as their authors declare.
+			{:else}
+				{DIVISION_NAMES[data.summary.division]} among the bots that don't declare that a large
+				language model wrote them or helped.
+			{/if}
+			Only their results against each other count.
+			<a href={resolve('/docs/rumble') + '#ai-and-human'}>How it works</a>
+		</p>
 	{/if}
 
 	<EngineMoveNotice summary={data.summary} />
@@ -190,6 +205,10 @@
 	.crumbs {
 		margin: 1.5rem 0 0;
 		font-size: 0.85rem;
+	}
+	.about {
+		max-width: 46rem;
+		color: var(--text-2);
 	}
 	.classes {
 		display: flex;

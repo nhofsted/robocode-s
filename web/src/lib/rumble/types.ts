@@ -13,7 +13,10 @@ export type Division = '1v1' | 'masked' | 'melee' | 'teams' | 'twinduel';
 /** Codesize classes as in classic RoboRumble; `mega` has no limit. */
 export type WeightClass = 'mega' | 'mini' | 'micro' | 'nano';
 
-/** Rumble id: the division, plus `-<class>` for the weight-class rumbles (e.g. `1v1-micro`). */
+/**
+ * Rumble id: the division, plus `-<class>` for the weight-class rumbles (e.g. `1v1-micro`);
+ * `-ai` and `-human` for the division's bots by those authors (`RumbleSummary.authors`).
+ */
 export type RumbleId = string;
 
 /** Bot id: the robot's fully qualified class name without version (e.g. `sample.Walls`). */
@@ -55,6 +58,12 @@ export interface RumbleSummary {
 	id: RumbleId;
 	division: Division;
 	weightClass: WeightClass;
+	/**
+	 * Only bots by these authors are ranked, by the division's battles: `ai` those that declare
+	 * an LLM wrote them or helped (`Llm.use` generated or assisted), `human` all the others,
+	 * also those that declare nothing. Added within v1 (ADR 0037).
+	 */
+	authors?: 'ai' | 'human';
 	/** Bots currently ranked. */
 	bots: number;
 	/** Battles that count towards the current rankings. */

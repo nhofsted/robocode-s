@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	className,
 	compareBy,
 	formatIn,
 	formatNumber,
@@ -63,6 +64,9 @@ describe('formatting', () => {
 		expect(rumbleName({ division: '1v1', weightClass: 'mega' })).toBe('1v1');
 		expect(rumbleName({ division: 'melee', weightClass: 'micro' })).toBe('Micro Melee');
 		expect(rumbleName({ division: 'masked', weightClass: 'nano' })).toBe('Nano Masked');
+		expect(rumbleName({ division: '1v1', weightClass: 'mega', authors: 'ai' })).toBe('AI 1v1');
+		expect(className({ weightClass: 'mega', authors: 'human' })).toBe('Human');
+		expect(className({ weightClass: 'mega' })).toBe('General');
 		const ids = inDivisionOrder([
 			{ id: '1v1', division: '1v1' as const },
 			{ id: 'melee', division: 'melee' as const },

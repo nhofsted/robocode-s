@@ -38,9 +38,14 @@ export const CLASS_NAMES: Record<WeightClass, string> = {
 	nano: 'Nano'
 };
 
-export function rumbleName(r: Pick<RumbleSummary, 'division' | 'weightClass'>): string {
+/** A rumble's label among its division's: the weight class, or AI or Human. */
+export function className(r: Pick<RumbleSummary, 'weightClass' | 'authors'>): string {
+	return r.authors ? { ai: 'AI', human: 'Human' }[r.authors] : CLASS_NAMES[r.weightClass];
+}
+
+export function rumbleName(r: Pick<RumbleSummary, 'division' | 'weightClass' | 'authors'>): string {
 	const d = DIVISION_NAMES[r.division];
-	return r.weightClass === 'mega' ? d : `${CLASS_NAMES[r.weightClass]} ${d}`;
+	return r.weightClass === 'mega' && !r.authors ? d : `${className(r)} ${d}`;
 }
 
 export function formatNumber(value: number | null | undefined, digits: number): string {

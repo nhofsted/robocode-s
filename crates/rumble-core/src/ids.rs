@@ -3,6 +3,7 @@
 //! Identifiers (spec §4): bot ids and versions, vids, user ids, divisions, rumble ids and
 //! weight classes.
 
+use crate::api::Llm;
 use crate::config::WeightLimits;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
@@ -250,19 +251,50 @@ impl<'de> Deserialize<'de> for WeightClass {
     }
 }
 
-/// A rumble: a division in a weight class. Written `1v1`, `1v1-mini`, `melee-nano`, ...
+/// Who wrote a rumble's bots, by their own declaration (`robot.llm`; ADR 0037).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Authors {
+    /// The bots that declare an LLM wrote them or helped (`generated`, `assisted`).
+    Ai,
+    /// All the others: those that declare `none`, and those that declare nothing.
+    Human,
+}
+
+impl Authors {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Authors::Ai => "ai",
+            Authors::Human => "human",
+        }
+    }
+
+    /// Whether a version with this declaration is a member.
+    pub fn contain(self, llm: Option<&Llm>) -> bool {
+        llm.is_some_and(|llm| llm.usage.used()) == (self == Authors::Ai)
+    }
+}
+
+/// A rumble: a division in a weight class, written `1v1`, `1v1-mini`, `melee-nano`, ..., or
+/// a division's AI or Human rumble ([`RumbleId::by`]), written `1v1-ai`, `1v1-human`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RumbleId {
     pub division: Division,
     pub class: WeightClass,
+    /// Only versions by these authors are members; `None`: all.
+    pub authors: Option<Authors>,
 }
 
 impl RumbleId {
     pub fn new(division: Division, class: WeightClass) -> RumbleId {
-        RumbleId { division, class }
+        RumbleId {
+            division,
+            class,
+            authors: None,
+        }
     }
 
-    /// The division's rumbles, mega first.
+    /// The division's weight-class rumbles, mega first.
     pub fn of_division(division: Division) -> [RumbleId; 4] {
         [
             WeightClass::Mega,
@@ -270,7 +302,24 @@ impl RumbleId {
             WeightClass::Micro,
             WeightClass::Nano,
         ]
-        .map(|class| RumbleId { division, class })
+        .map(|class| RumbleId::new(division, class))
+    }
+
+    /// The division's AI or Human rumble (ADR 0037). Like the weight classes it ranks its
+    /// members by the division's own battles.
+    pub fn by(authors: Authors, division: Division) -> RumbleId {
+        RumbleId {
+            authors: Some(authors),
+            ..RumbleId::new(division, WeightClass::Mega)
+        }
+    }
+
+    /// Every rumble ranked from the division's battles: the weight classes, then AI
+    /// and Human.
+    pub fn ranked_in(division: Division) -> Vec<RumbleId> {
+        let mut rumbles = RumbleId::of_division(division).to_vec();
+        rumbles.extend([Authors::Ai, Authors::Human].map(|a| RumbleId::by(a, division)));
+        rumbles
     }
 
     /// The rumbles of a division that a bot of this codesize is a member of.
@@ -285,6 +334,9 @@ impl RumbleId {
 
 impl fmt::Display for RumbleId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(authors) = self.authors {
+            return write!(f, "{}-{}", self.division, authors.as_str());
+        }
         match self.class {
             WeightClass::Mega => write!(f, "{}", self.division),
             class => write!(f, "{}-{}", self.division, class),
@@ -300,14 +352,16 @@ impl FromStr for RumbleId {
             Some((division, class)) => (division, class),
             None => (text, "mega"),
         };
+        for authors in [Authors::Ai, Authors::Human] {
+            if class == authors.as_str() {
+                return Ok(RumbleId::by(authors, division.parse()?));
+            }
+        }
         let class: WeightClass = class.parse()?;
         if text.contains('-') && class == WeightClass::Mega {
             return Err(format!("unknown rumble {text:?}"));
         }
-        Ok(RumbleId {
-            division: division.parse()?,
-            class,
-        })
+        Ok(RumbleId::new(division.parse()?, class))
     }
 }
 
@@ -386,7 +440,7 @@ mod tests {
         );
         assert!(serde_json::from_str::<Division>("\"teams\"").is_err());
         for division in Division::ALL {
-            for rumble in RumbleId::of_division(division) {
+            for rumble in RumbleId::ranked_in(division) {
                 assert_eq!(rumble.to_string().parse(), Ok(rumble));
                 let json = serde_json::to_string(&rumble).unwrap();
                 assert_eq!(serde_json::from_str::<RumbleId>(&json).unwrap(), rumble);
@@ -408,6 +462,16 @@ mod tests {
         assert_eq!(Division::Masked.roster(), Division::OneVsOne);
         assert!(Division::Masked.member(&[Division::OneVsOne]));
         assert!(!Division::Masked.member(&[Division::Melee]));
+        assert_eq!(
+            RumbleId::by(Authors::Ai, Division::OneVsOne).to_string(),
+            "1v1-ai"
+        );
+        assert_eq!(
+            "melee-human".parse(),
+            Ok(RumbleId::by(Authors::Human, Division::Melee))
+        );
+        assert!("1v1-ai-mini".parse::<RumbleId>().is_err());
+        assert!("teams-ai".parse::<RumbleId>().is_err());
         assert!("1v1-mega".parse::<RumbleId>().is_err());
         assert!("1v1-big".parse::<RumbleId>().is_err());
     }

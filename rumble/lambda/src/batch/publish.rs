@@ -31,7 +31,7 @@ use rumble_core::Config;
 use rumble_core::batch::UserIndex;
 use rumble_core::data::BotDetails;
 use rumble_core::flags::{FLAGS_KEY, FlagMap};
-use rumble_core::ids::RumbleId;
+use rumble_core::ids::{Authors, RumbleId};
 use rumble_core::publish::{
     Catalog, DATA_CACHE, DATA_PREFIX, RetiredIndex, RumbleRun, Snapshot, UserSnapshot,
     VERSIONS_PREFIX, bot_details, bot_key, compute_rumble, contributors, date_of,
@@ -125,7 +125,12 @@ pub fn run(batch: &Batch, config: &Config) -> Result<PublishReport, String> {
     let mut runs: Vec<RumbleRun> = Vec::new();
     let mut summaries = Vec::new();
     for state in &planned.states {
-        for id in RumbleId::of_division(state.division) {
+        // Without AI bots, Human would repeat the division's general rumble (ADR 0037).
+        let mut has_ai = false;
+        for id in RumbleId::ranked_in(state.division) {
+            if id.authors == Some(Authors::Human) && !has_ai {
+                continue;
+            }
             let previous: Option<Snapshot> = previous::read_json(batch, engine, |e| {
                 snapshot_key(e, &id.to_string(), &week_ago)
             })?;
@@ -133,6 +138,7 @@ pub fn run(batch: &Batch, config: &Config) -> Result<PublishReport, String> {
             if run.metrics.members.is_empty() {
                 continue;
             }
+            has_ai |= id.authors == Some(Authors::Ai);
             let rumble = id.to_string();
             put_data(
                 batch,

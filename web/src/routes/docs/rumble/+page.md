@@ -21,6 +21,17 @@ These are classic RoboRumble's settings, *initial* for now.
 
 1v1, Masked and melee also have **weight-class rumbles** for small bots, by codesize (the bytecode size of the robot's classes): **mini** under 1500 bytes, **micro** under 750, **nano** under 250. A nano bot appears in the nano, micro, mini and general rankings; in each, it is ranked only against the bots of that class.
 
+### AI and Human
+
+1v1, Masked and melee also have an **AI** and a **Human** ranking next to their weight classes, once the division has a bot for AI. There is nothing to enter; a bot's ranked version decides, by what it [declares](/docs/robot-development/release#declaring-llm-use):
+
+- **AI** has the bots written by a large language model (`robot.llm=generated`) or with its help (`robot.llm=assisted`).
+- **Human** has all the others: those that declare `robot.llm=none`, and those that declare nothing, like every bot from before the property existed.
+
+Nothing checks the declaration, so a bot in Human isn't proven to be written without an LLM.
+
+Both work like a weight class: the battles are the division's, and a bot is ranked only against the other bots of the same ranking.
+
 ## How scores are computed
 
 Each pair of bots in a rumble is a **pairing**. A battle's score is the classic Robocode score (survival, bullet damage, ram damage and their bonuses); a bot's **pairing score** is its share of the total score in that pairing's battles, averaged over all of them. From the pairings:

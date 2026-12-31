@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import SampleNotice from '#lib/components/SampleNotice.svelte';
 	import UpdateTimes from '#lib/components/UpdateTimes.svelte';
-	import { CLASS_NAMES, DIVISION_NAMES, DIVISION_ORDER, formatCount } from '#lib/rumble/format.ts';
+	import { DIVISION_NAMES, DIVISION_ORDER, className, formatCount } from '#lib/rumble/format.ts';
 	import type { Division, RumbleSummary } from '#lib/rumble/types.ts';
 	import type { PageProps } from './$types';
 
@@ -43,7 +43,7 @@
 				<ul>
 					{#each g.rumbles as r (r.id)}
 						<li>
-							<a href={href(r)}>{CLASS_NAMES[r.weightClass]}</a>
+							<a href={href(r)}>{className(r)}</a>
 							<span class="mono muted">
 								{formatCount(r.bots)} bots · {formatCount(r.battles)} battles
 							</span>
