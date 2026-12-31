@@ -380,6 +380,7 @@ export function createFixtures(options: FixtureOptions = {}): Fixtures {
 		if (!r) return undefined;
 		const need = Math.ceil((r.rows.length - 1) / 4);
 		const placed = r.rows.filter((row) => row.pairings >= need);
+		if (placed.length < 20) return undefined;
 		const styles = 7;
 		const points = placed.map((row) => {
 			const h = hash(row.id);

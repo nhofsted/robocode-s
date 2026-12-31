@@ -22,7 +22,8 @@ Two more rumbles ranked from each division's battles: `<division>-ai` and `<divi
 - **Published** like the others (`rankings/1v1-ai.json`, the bot files, snapshots), with `authors` in `rumbles.json`. An empty AI is skipped (owner, 2026-12-31), and Human with it, as it would repeat the general rumble. So melee gets both with its first AI bot.
 - **Shown** as General, Human, AI, Mini, Micro, Nano (owner, 2026-12-31).
 - **No weight classes** of their own.
-- **Not planned for:** the planner's priorities and the recording slots' `top` don't know them. No style map; the bot page links the division's.
+- **Not planned for:** the planner's priorities and the recording slots' `top` don't know them.
+- **Style maps** of their own in 1v1 and melee (owner, 2026-12-31), computed by the daily `map` job like the weight classes'. A map needs 20 placed bots; until AI has them, its map page says so and links the division's general map.
 
 ## Consequences
 

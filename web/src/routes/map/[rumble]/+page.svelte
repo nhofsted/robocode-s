@@ -6,10 +6,13 @@
 	import { page } from '$app/state';
 	import SampleNotice from '#lib/components/SampleNotice.svelte';
 	import StyleMapChart from '#lib/components/StyleMapChart.svelte';
-	import { CLASS_NAMES, formatCount, formatDate, formatNumber, rumbleName, shortName } from '#lib/rumble/format.ts';
+	import { className, formatCount, formatDate, formatNumber, rumbleName, shortName } from '#lib/rumble/format.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	/** Bots a map needs (`MIN_BOTS` in rumble-core's map.rs). */
+	const MIN_BOTS = 20;
 
 	const title = $derived(rumbleName(data.summary));
 	const rumble = $derived(data.summary.id);
@@ -104,17 +107,36 @@
 	<SampleNotice />
 
 	{#if data.siblings.length > 1}
-		<nav class="classes" aria-label="Weight class">
+		<nav class="classes" aria-label="Weight class or authors">
 			{#each data.siblings as s (s.id)}
 				<a href={resolve('/map/[rumble]', { rumble: s.id })} aria-current={s.id === rumble ? 'page' : undefined}>
-					{CLASS_NAMES[s.weightClass]}
+					{className(s)}
 				</a>
 			{/each}
 		</nav>
 	{/if}
 
 	{#if !data.map}
-		<p>This rumble has no style map yet: too few of its bots have fought enough opponents.</p>
+		<div class="none">
+			{#if data.summary.division === 'masked'}
+				<p>Masked has no style maps yet.</p>
+			{:else}
+				<p>
+					{title} has no style map yet. A map needs at least {MIN_BOTS} bots that have fought a
+					quarter of their opponents; {title} has {formatCount(data.summary.bots)}
+					{data.summary.bots === 1 ? 'bot' : 'bots'}{data.summary.bots >= MIN_BOTS ? ', too few of them that far' : ''}.
+					The map appears here by itself once there are enough.
+				</p>
+			{/if}
+			{#if data.general}
+				<p>
+					Until then, its bots are on the
+					<a href={resolve('/map/[rumble]', { rumble: data.general.id }) + (wanted === null ? '' : `?bot=${encodeURIComponent(wanted)}`)}
+						>general {rumbleName(data.general)} style map</a
+					>.
+				</p>
+			{/if}
+		</div>
 	{:else}
 		<p class="lede">
 			Bots close together have similar strengths and weaknesses: they beat, and lose to, the same
@@ -260,6 +282,9 @@
 </div>
 
 <style>
+	.none {
+		max-width: 46rem;
+	}
 	.classes {
 		display: flex;
 		gap: 0.25rem;
