@@ -5,7 +5,7 @@
   winget.py VERSION [--submit [--for-real]] [--dist-dir DIR]
 
 Writes the three manifest files of NickHofstede.robocode-s VERSION into
-target/release-dist/VERSION/winget/ (manifest schema 1.6.0): the installer is the NSIS setup,
+target/release-dist/VERSION/winget/ (manifest schema 1.28.0): the installer is the NSIS setup,
 fetched from the GitHub release v<VERSION>, with its checksum from SHA256SUMS.
 Nothing is submitted without --submit --for-real; --submit alone prints what would be done.
 
@@ -28,7 +28,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 PACKAGE_ID = "NickHofstede.robocode-s"
-SCHEMA = "1.6.0"
+SCHEMA = "1.28.0"
 REPO = "nhofsted/robocode-s"
 UPSTREAM = "microsoft/winget-pkgs"
 # installer.nsi's UNINST_KEY: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\robocode-s
