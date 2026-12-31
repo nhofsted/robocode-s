@@ -34,8 +34,6 @@
 	const current = $derived(bot.versions[0]);
 	const entry = $derived(bot.rumbles[data.summary.id]);
 	const rumble = $derived(data.summary.id);
-	// AI and Human have no style map of their own: their bots are on the division's.
-	const mapOf = $derived(data.summary.authors ? data.summary.division : rumble);
 
 	const opponentRank = $derived(new Map(data.rankings.bots.map((r) => [r.id, r.rank])));
 	const pairings = $derived(
@@ -311,7 +309,7 @@
 					{/each}
 				</datalist>
 				<p class="map-link">
-					<a href={resolve('/map/[rumble]', { rumble: mapOf }) + `?bot=${encodeURIComponent(bot.id)}`}>Bots that play like {shortName(bot.id)}</a>
+					<a href={resolve('/map/[rumble]', { rumble }) + `?bot=${encodeURIComponent(bot.id)}`}>Bots that play like {shortName(bot.id)}</a>
 					<span class="muted">on the style map</span>
 				</p>
 			</form>

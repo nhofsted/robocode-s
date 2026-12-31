@@ -61,10 +61,10 @@ pub fn run(batch: &Batch, config: &Config) -> Result<MapReport, String> {
         .map(|v| ((v.bot.as_str(), v.version.as_str()), v.vid))
         .collect();
 
-    // Masked and the AI and Human rumbles have no map (yet): the site shows 1v1's and melee's.
+    // Masked has no map (yet): the site links 1v1's.
     for division in Division::LISTED {
         let mut state = None;
-        for id in RumbleId::of_division(division) {
+        for id in RumbleId::ranked_in(division) {
             let rumble = id.to_string();
             if batch.now_ms() - start_ms > batch.budget_ms {
                 report.deferred.push(rumble);

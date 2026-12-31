@@ -178,6 +178,9 @@ pub fn compute(
     engine_version: u32,
 ) -> Option<MapRun> {
     let n = pairings.ids.len();
+    if n < MIN_BOTS {
+        return None;
+    }
     let previous = previous.filter(|p| p.rank == RANK);
     let (s, u, fit_iterations) = fit(pairings, previous);
 

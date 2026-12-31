@@ -541,6 +541,11 @@ pub fn run(world: &World, data_dir: &Path) {
         serde_json::from_value(world.batch(u64::MAX).run(Mode::Map).expect("map")).unwrap();
     assert!(mapped.deferred.is_empty());
     assert!(mapped.maps.iter().any(|m| m.rumble == "1v1"), "{mapped:?}");
+    // Human has a map of its own; two AI bots are too few for one.
+    assert!(mapped.maps.iter().any(|m| m.rumble == "1v1-human"));
+    assert!(mapped.skipped.iter().any(|r| r == "1v1-ai"), "{mapped:?}");
+    let human: StyleMap = world.json("data/v1/map/1v1-human.json");
+    assert!(human.bots.iter().all(|b| b.id != "syn.Bot10"));
     let map: StyleMap = world.json("data/v1/map/1v1.json");
     assert_eq!(map.engine_version, 2);
     assert_eq!(map.bots.len() + map.unplaced.len(), rankings.bots.len());
