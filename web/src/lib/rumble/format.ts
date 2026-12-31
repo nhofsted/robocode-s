@@ -22,13 +22,14 @@ export const DIVISION_NAMES: Record<Division, string> = {
 /** The order the site shows divisions in. */
 export const DIVISION_ORDER: Division[] = ['1v1', 'masked', 'melee', 'teams', 'twinduel'];
 
-/** Rumbles in the site's order: by division ([`DIVISION_ORDER`]), then as given. */
-export function inDivisionOrder<T extends Pick<RumbleSummary, 'division'>>(rumbles: T[]): T[] {
-	const at = (r: T) => DIVISION_ORDER.indexOf(r.division);
-	return rumbles
-		.map((r, i) => ({ r, i }))
-		.sort((x, y) => at(x.r) - at(y.r) || x.i - y.i)
-		.map(({ r }) => r);
+/** The order of a division's rumbles: General, Human, AI, then the weight classes. */
+const WITHIN_DIVISION = ['mega', 'human', 'ai', 'mini', 'micro', 'nano'];
+
+/** Rumbles in the site's order: by division ([`DIVISION_ORDER`]), then General, Human, AI, Mini, ... */
+export function inSiteOrder<T extends Pick<RumbleSummary, 'division' | 'weightClass' | 'authors'>>(rumbles: T[]): T[] {
+	const division = (r: T) => DIVISION_ORDER.indexOf(r.division);
+	const within = (r: T) => WITHIN_DIVISION.indexOf(r.authors ?? r.weightClass);
+	return [...rumbles].sort((x, y) => division(x) - division(y) || within(x) - within(y));
 }
 
 export const CLASS_NAMES: Record<WeightClass, string> = {

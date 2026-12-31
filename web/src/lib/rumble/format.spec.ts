@@ -4,7 +4,7 @@ import {
 	compareBy,
 	formatIn,
 	formatNumber,
-	inDivisionOrder,
+	inSiteOrder,
 	nextPublish,
 	packageName,
 	rumbleName,
@@ -67,13 +67,17 @@ describe('formatting', () => {
 		expect(rumbleName({ division: '1v1', weightClass: 'mega', authors: 'ai' })).toBe('AI 1v1');
 		expect(className({ weightClass: 'mega', authors: 'human' })).toBe('Human');
 		expect(className({ weightClass: 'mega' })).toBe('General');
-		const ids = inDivisionOrder([
-			{ id: '1v1', division: '1v1' as const },
-			{ id: 'melee', division: 'melee' as const },
-			{ id: 'masked', division: 'masked' as const },
-			{ id: 'masked-mini', division: 'masked' as const }
+		const ids = inSiteOrder([
+			{ id: 'melee', division: 'melee', weightClass: 'mega' },
+			{ id: '1v1', division: '1v1', weightClass: 'mega' },
+			{ id: '1v1-mini', division: '1v1', weightClass: 'mini' },
+			{ id: '1v1-micro', division: '1v1', weightClass: 'micro' },
+			{ id: '1v1-nano', division: '1v1', weightClass: 'nano' },
+			{ id: '1v1-ai', division: '1v1', weightClass: 'mega', authors: 'ai' },
+			{ id: '1v1-human', division: '1v1', weightClass: 'mega', authors: 'human' },
+			{ id: 'masked', division: 'masked', weightClass: 'mega' }
 		]).map((r) => r.id);
-		expect(ids).toEqual(['1v1', 'masked', 'masked-mini', 'melee']);
+		expect(ids).toEqual(['1v1', '1v1-human', '1v1-ai', '1v1-mini', '1v1-micro', '1v1-nano', 'masked', 'melee']);
 	});
 
 	it('splits bot ids', () => {
