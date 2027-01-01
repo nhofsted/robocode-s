@@ -34,6 +34,5 @@ export const DOCS: readonly DocLink[] = [
 		children: [{ href: '/docs/rumble/contributing', title: 'Contributing battles' }]
 	},
 	{ href: '/docs/about', title: 'About robocode-s' },
-	{ href: '/docs/community', title: 'Community and links' },
-	{ href: '/docs/privacy', title: 'Privacy policy' }
+	{ href: '/docs/community', title: 'Community and links' }
 ];

@@ -82,7 +82,6 @@
 			Mathew A. Nelson and maintained by Flemming N. Larsen and contributors.
 			Its community meets on the <a href="https://robowiki.net/">RoboWiki</a> and
 			<a href={resolve('/docs/community')}>elsewhere</a>.
-			<a href={resolve('/docs/privacy')}>Privacy policy</a>.
 		</p>
 	</div>
 </footer>
