@@ -402,7 +402,10 @@ fn scenario(dynamo_config: &aws_config::SdkConfig, s3_config: &aws_config::SdkCo
     assert!(again.duplicate);
     assert!(again.uploads.is_empty());
     assert_eq!(store.query_log(2, hour).unwrap().len(), 1);
-    assert_eq!(store.get_user("g501").unwrap().unwrap().battles, 8);
+    let user = store.get_user("g501").unwrap().unwrap();
+    assert_eq!(user.battles, 8);
+    assert!(user.first_post.is_some(), "the first post is dated");
+    assert_eq!(user.first_post, user.last_post);
 
     // Verification: a verifier claims a check, runs it, and matches.
     let seed = 777;

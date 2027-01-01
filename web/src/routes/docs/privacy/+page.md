@@ -69,7 +69,7 @@ You sign in with GitHub, which tells us your public profile. We ask for no furth
 
 - your GitHub login, name, account number and account creation date;
 - the country you choose, if any, and whether you are hidden from the contributors list;
-- your number of battles, reputation and verification results, and the times you joined and last posted;
+- your number of battles, reputation and verification results, and the times you joined, first posted and last posted;
 - the bots you own;
 - your upload tokens and sessions: a hash (never the token itself), the label, and when each was created and last used.
 
@@ -81,7 +81,7 @@ We use this to run the rumble: to know who owns a bot, to check results and to s
 
 - **Bots you submit:** the jar with everything in it (source code too, if you included it), and its name, version, author, description, homepage and country flag. Anyone can download it, and volunteers' computers run it.
 - **Rankings, results and replays** of those bots.
-- **The [contributors list](/contributors):** your GitHub login, country, tier, number of battles and the date you joined. You can hide yourself on your [account page](/account).
+- **The [contributors list](/contributors):** your GitHub login, country, tier, number of battles and the date of your first battles (for early volunteers, the date you first signed in). You can hide yourself on your [account page](/account).
 
 Don't put secrets or personal data in a robot jar. Others may keep copies of what was public, and we can't delete those.
 

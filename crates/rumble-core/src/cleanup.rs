@@ -602,6 +602,7 @@ mod tests {
             bots: vec![],
             battles: 3,
             last_post: None,
+            first_post: None,
             created: NOW - 3 * 3600,
             reputation: Reputation {
                 state: UserState::Banned,

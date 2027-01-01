@@ -523,6 +523,8 @@ pub fn apply_results<S: Store + ?Sized>(
         uid: user.uid.clone(),
         battles: credit,
         last_post: now,
+        // Not for a user with battles but no `fp`: their first ones are older than this post.
+        first_post: (user.battles == 0 && credit > 0).then_some(now),
     };
     match store.commit_results(&transaction) {
         Ok(()) => {}
@@ -1119,6 +1121,8 @@ mod tests {
         assert!(!first.response.duplicate);
         assert_eq!(first.response.user.battles, 12);
         assert_eq!(first.response.user.tier, crate::api::Tier::Verifier);
+        // The user had battles already: this is not their first post.
+        assert_eq!(store.get_user("g1").unwrap().unwrap().first_post, None);
 
         let logs = store.log_items(1);
         assert_eq!(logs.len(), 1);

@@ -518,6 +518,8 @@ pub fn release_order(version: &VersionItem) -> u64 {
 /// `contributors.json` (§15 step 6): users with battles who haven't hidden themselves and
 /// aren't banned, most battles first. `battlesWeek` is the battles since the users snapshot
 /// of a week ago (all of them if the user isn't in it; without a snapshot, all of them).
+/// `since` is the first counted battles, not the sign-in: a user may sign in long before
+/// contributing. Users from before `fp` was kept have the sign-in.
 pub fn contributors(
     users: &[User],
     config: &Config,
@@ -541,7 +543,7 @@ pub fn contributors(
                 battles: u.battles,
                 battles_week: u.battles.saturating_sub(before),
                 tier: tier.to_string(),
-                since: rfc3339(u.created),
+                since: rfc3339(u.first_post.unwrap_or(u.created)),
             }
         })
         .collect();
@@ -638,6 +640,7 @@ mod tests {
             bots: vec![],
             battles,
             last_post: None,
+            first_post: None,
             created: NOW - 10 * 86_400,
             reputation: Reputation {
                 rep,
@@ -1086,7 +1089,7 @@ mod tests {
     #[test]
     fn contributor_list() {
         let config = Config::default();
-        let users = vec![
+        let mut users = vec![
             user("g1", 10, 0, UserState::New, false),
             user("g2", 30, 60, UserState::New, false),
             user("g3", 50, 0, UserState::Banned, false),
@@ -1094,6 +1097,8 @@ mod tests {
             user("g5", 0, 0, UserState::New, false),
             user("g6", 5, 0, UserState::Quarantined, false),
         ];
+        // Signed in ten days ago, contributing since yesterday.
+        users[0].first_post = Some(NOW - 86_400);
         let mut week = UserSnapshot::new();
         week.insert("g2".into(), 25);
         let list = contributors(&users, &config, 1, "t", Some(&week));
@@ -1111,6 +1116,7 @@ mod tests {
             ]
         );
         assert_eq!(list.contributors[0].since, "2026-10-14T12:00:00Z");
+        assert_eq!(list.contributors[1].since, "2026-10-23T12:00:00Z");
         assert_eq!(user_snapshot(&users)["g3"], 50);
     }
 }

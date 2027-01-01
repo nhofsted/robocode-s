@@ -163,6 +163,9 @@ pub struct User {
     pub battles: u64,
     /// `lp`: last results post (unix s).
     pub last_post: Option<u64>,
+    /// `fp`: the first results post with counted battles (unix s). `None` for a user without
+    /// battles, and for one whose first battles came before this was kept (2027-01).
+    pub first_post: Option<u64>,
     /// `cr` (unix s).
     pub created: u64,
     pub reputation: Reputation,
@@ -419,7 +422,8 @@ pub struct LogItem {
 
 /// What `POST results` writes in one `TransactWriteItems` (§9.3), all or nothing: the batch
 /// marker (condition: absent), the log item (if the post has records) and the user's
-/// counters (`ADD bat :battles SET lp = :lastPost`, condition: the user exists).
+/// counters (`ADD bat :battles SET lp = :lastPost`, and with `first_post`
+/// `fp = if_not_exists(fp, :firstPost)`; condition: the user exists).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResultsTransaction {
     pub marker: BatchMarker,
@@ -427,6 +431,8 @@ pub struct ResultsTransaction {
     pub uid: String,
     pub battles: u64,
     pub last_post: u64,
+    /// Set when these are the user's first counted battles; a time already stored is kept.
+    pub first_post: Option<u64>,
 }
 
 // ---- verification queue ----
@@ -1178,6 +1184,7 @@ impl Store for MemStore {
             let user = t.users.get_mut(&tx.uid).expect("checked above");
             user.battles += tx.battles;
             user.last_post = Some(tx.last_post);
+            user.first_post = user.first_post.or(tx.first_post);
             Ok(())
         })
     }
@@ -1498,6 +1505,7 @@ mod tests {
             uid: "g1".to_string(),
             battles: 3,
             last_post: 9,
+            first_post: Some(9),
         };
         // No user: nothing is written.
         assert_eq!(store.commit_results(&tx), Err(StoreError::ConditionFailed));
@@ -1510,6 +1518,17 @@ mod tests {
         assert_eq!(store.commit_results(&tx), Err(StoreError::ConditionFailed));
         assert_eq!(store.get_user("g1").unwrap().unwrap().battles, 3);
         assert_eq!(store.log_items(1).len(), 1);
+        // A later post doesn't move the first one.
+        let later = ResultsTransaction {
+            marker: marker("c"),
+            log: None,
+            last_post: 20,
+            first_post: Some(20),
+            ..tx.clone()
+        };
+        store.commit_results(&later).unwrap();
+        let user = store.get_user("g1").unwrap().unwrap();
+        assert_eq!((user.first_post, user.last_post), (Some(9), Some(20)));
         assert_eq!(store.query_log(1, 2_026_102_412).unwrap().len(), 1);
         assert!(store.query_log(1, 2_026_102_413).unwrap().is_empty());
     }
