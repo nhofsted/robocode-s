@@ -31,6 +31,11 @@ class Session {
 		} catch {
 			// The cookie may be gone already; the page reloads signed out either way.
 		}
+		this.signedOut();
+	}
+
+	/** The server ended the session already (the account was deleted). */
+	signedOut(): void {
 		this.me = null;
 		this.state = 'out';
 		this.#loading = undefined;

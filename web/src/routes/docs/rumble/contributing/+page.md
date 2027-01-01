@@ -42,4 +42,4 @@ The rumble runs other people's robots, so the client runs them in a sandbox (no 
 
 ## Your standing
 
-Your tier, reputation and counters are on your [account page](/account). The [contributors](/contributors) list shows who has contributed, and you can hide yourself there.
+Your tier, reputation and counters are on your [account page](/account). The [contributors](/contributors) list shows who has contributed, and you can hide yourself on your account page, or delete your account there. The [privacy policy](/docs/privacy) says what the rumble stores about you.

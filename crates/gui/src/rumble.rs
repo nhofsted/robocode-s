@@ -1575,6 +1575,7 @@ impl Rumble {
             verified_matches: 17,
             mismatches: 0,
             admin: false,
+            hidden: false,
             since: "2026-09-01T00:00:00Z".into(),
         };
         let signed_in = Account::SignedIn {

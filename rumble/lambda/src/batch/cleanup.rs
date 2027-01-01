@@ -3,6 +3,7 @@
 //! `cleanup` (spec §12.4, §11.3, §15): for versions retired, failed or removed since the
 //! last run, delete their recordings (one listing of `rec/e<E>/`), their slot items and, for
 //! a takedown, the jar, and invalidate those paths in CloudFront; then the ban removals.
+//! Before all that it finishes the deletions of accounts ([`deletions`]).
 //!
 //! **Ban removal.** Banned users are found by their `ban` alerts (the table has no users
 //! index). For each, the job first deletes the verification items of the user's battles
@@ -18,6 +19,7 @@
 //! with one of them are deleted, then the log is walked down to the oldest version's
 //! registration ([`purge_corrections`]).
 
+use super::deletions::{self, DeletionReport};
 use super::{Batch, Pace, READ_RATE, WRITE_RATE, previous, read_units};
 use crate::routes::{jar_key, plan_key};
 use crate::s3::{Bucket, Fetched};
@@ -63,6 +65,9 @@ pub struct CleanupReport {
     pub bans: Vec<BanReport>,
     #[serde(default)]
     pub purges: Vec<PurgeReport>,
+    /// Deleted accounts worked on ([`deletions`]).
+    #[serde(default)]
+    pub deletions: Vec<DeletionReport>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -84,7 +89,10 @@ fn ignore_condition(result: Result<(), StoreError>) -> Result<(), String> {
 pub fn run(batch: &Batch, config: &Config) -> Result<CleanupReport, String> {
     let engine = config.engine_version;
     let start_ms = batch.now_ms();
-    let mut report = CleanupReport::default();
+    let mut report = CleanupReport {
+        deletions: deletions::run(batch, config, start_ms)?,
+        ..CleanupReport::default()
+    };
     // A new engine version starts from what was cleaned for the previous one.
     let state = previous::read_json(batch, engine, cleanup_key)?.unwrap_or_default();
     run_engine(batch, engine, state, &mut report, start_ms)?;

@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use crate::account::log_uid;
 use crate::api::Tier;
 use crate::config::Config;
 use crate::ids::Division;
@@ -824,7 +825,7 @@ pub fn release_held<S: Store + ?Sized>(
         engine,
         hour: hour_key(now_ms / 1000),
         sort: format!("{now_ms:013}#{origin}.r"),
-        uid: original.uid.clone(),
+        uid: log_uid(store, &original.uid)?,
         records: original.record.clone(),
         seeds: vec![seed],
         battles: 1,

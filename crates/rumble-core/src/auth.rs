@@ -204,8 +204,14 @@ pub fn upsert_user<S: Store + ?Sized>(
             }
             return Ok(user);
         }
+        // A penalty that outlived a deleted account (§7.4) applies to the new one.
+        let reputation = match store.get_hold(&uid)? {
+            Some((reputation, ttl)) if ttl > now => reputation,
+            _ => Default::default(),
+        };
         let user = User {
             uid: uid.clone(),
+            reputation,
             login: profile.login.clone(),
             name: name.clone(),
             github_id: profile.id,
@@ -243,6 +249,7 @@ pub fn me(config: &Config, user: &User) -> Me {
         verified_matches: reputation.verified_matches,
         mismatches: reputation.mismatches,
         admin: is_admin(config, user),
+        hidden: user.hidden,
         since: rfc3339(user.created),
     }
 }

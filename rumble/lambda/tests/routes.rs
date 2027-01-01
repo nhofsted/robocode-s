@@ -461,6 +461,17 @@ fn web_sign_in() {
         (ok.status, ok.value()["country"].as_str()),
         (200, Some("be"))
     );
+    // `me` says whether the user is hidden, so that the site can show and undo it.
+    assert_eq!(ok.value()["hidden"], false);
+    let hide = |hidden: bool| {
+        h.send(
+            with_cookie("POST", "me")
+                .header("Origin", SITE)
+                .json(&json!({"hidden": hidden})),
+        )
+    };
+    assert_eq!(hide(true).value()["hidden"], true);
+    assert_eq!(hide(false).value()["hidden"], false);
     // Token POSTs don't need an Origin.
     let token = h.user(5, 0);
     assert_eq!(h.post("me", &token, &json!({"country": "nl"})).status, 200);
@@ -558,6 +569,47 @@ fn tokens_and_revocation() {
         200
     );
     assert_eq!(h.get("me", &first).status, 401);
+}
+
+#[test]
+fn deleting_the_account() {
+    let h = Harness::new(None);
+    let upload = h.user(7, 0);
+    let (session, _) = rumble_core::auth::issue_token(
+        h.store.as_ref(),
+        "g7",
+        rumble_core::store::TokenKind::Session,
+        "web",
+        &[200; 32],
+        h.now(),
+    )
+    .unwrap();
+    let delete = |origin: &str, body: Value| {
+        h.send(
+            Request::new("POST", "/api/v1/me/delete")
+                .header("Cookie", &format!("{SESSION_COOKIE}={session}"))
+                .header("Origin", origin)
+                .json(&body),
+        )
+    };
+    let body = json!({"confirm": "User7", "bots": "keep"});
+    // Only a browser session, from the site, with the login typed and the bots decided.
+    assert_eq!(h.post("me/delete", &upload, &body).status, 401);
+    assert_eq!(delete("https://evil.example", body.clone()).status, 403);
+    let wrong = json!({"confirm": "user8", "bots": "keep"});
+    assert_eq!(delete(SITE, wrong).status, 400);
+    assert_eq!(delete(SITE, json!({"confirm": "user7"})).status, 400);
+    assert!(h.store.get_user("g7").unwrap().is_some());
+
+    let done = delete(SITE, body);
+    assert_eq!(done.status, 200, "{:?}", done.value());
+    assert_eq!(cookie_of(&done, SESSION_COOKIE).as_deref(), Some(""));
+    assert_eq!(h.store.get_user("g7").unwrap(), None);
+    assert!(h.store.list_tokens("g7").unwrap().is_empty());
+    assert_eq!(h.get("me", &upload).status, 401);
+    // The rest is asked of `cleanup`.
+    let key = format!("state/deletions/g7-{}.json", h.now_ms());
+    assert!(h.objects.exists(Bucket::State, &key).unwrap());
 }
 
 #[test]

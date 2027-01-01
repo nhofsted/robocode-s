@@ -4,6 +4,8 @@
 	import SignInPrompt from '#lib/components/SignInPrompt.svelte';
 	import {
 		ApiError,
+		deleteAccount,
+		getMyBots,
 		getTokens,
 		revokeToken,
 		updateMe,
@@ -28,6 +30,43 @@
 	let message = $state('');
 	let problem = $state('');
 	let busy = $state(false);
+
+	// Deleting the account.
+	let confirmLogin = $state('');
+	let ownBots: string[] | undefined = $state();
+	let botsChoice: 'keep' | 'remove' | undefined = $state();
+	let deleteProblem = $state('');
+	let deleted = $state(false);
+	const confirmed = $derived(
+		!!me && confirmLogin.trim().toLowerCase() === me.login.toLowerCase() &&
+			(ownBots?.length === 0 || botsChoice !== undefined)
+	);
+
+	/** The bots the user still has in the rumble, asked for when the section is opened. */
+	function loadBots(e: Event) {
+		if (!(e.currentTarget as HTMLDetailsElement).open || ownBots) return;
+		deleteProblem = '';
+		getMyBots().then(
+			(list) => (ownBots = list.filter((b) => b.state !== 'removed').map((b) => b.id)),
+			(e: unknown) => (deleteProblem = text(e))
+		);
+	}
+
+	async function remove(e: SubmitEvent) {
+		e.preventDefault();
+		if (!confirmed || !ownBots) return;
+		busy = true;
+		deleteProblem = '';
+		try {
+			await deleteAccount(confirmLogin.trim(), botsChoice ?? 'keep');
+			deleted = true;
+			session.signedOut();
+		} catch (e) {
+			deleteProblem = text(e);
+		} finally {
+			busy = false;
+		}
+	}
 
 	$effect(() => {
 		if (session.state !== 'in') return;
@@ -76,7 +115,19 @@
 <div class="container page">
 	<h1>Account</h1>
 
-	{#if session.state !== 'in' || !me}
+	{#if deleted}
+		<p class="ok" role="status">Your account is deleted and you are signed out.</p>
+		<p>
+			The contributors list and bot pages follow at their next update, within about 6 hours. Your
+			account number leaves the results log within a few days. The
+			<a href={resolve('/docs/privacy')}>privacy policy</a> says what is kept, and for how long.
+		</p>
+		<p>
+			GitHub still lists robocode-s among the apps you authorized. You can
+			<a href="https://github.com/settings/applications" rel="external">revoke that on GitHub</a>.
+			To remove the sign-in from a computer, run <code>robocode-s rumble logout</code> there.
+		</p>
+	{:else if session.state !== 'in' || !me}
 		<SignInPrompt reason="to see your account, contribution counters and bots" />
 	{:else}
 		<p class="lead">
@@ -191,6 +242,56 @@
 				</div>
 			{/if}
 		</section>
+
+		<section class="tokens">
+			<h2>Delete account</h2>
+			<details ontoggle={loadBots}>
+				<summary>Delete my account…</summary>
+				<p>
+					This deletes your profile, counters, reputation, upload tokens and sessions, at once and
+					for good. The results you contributed stay in the rankings, without your name. The
+					<a href={resolve('/docs/privacy')}>privacy policy</a> has the details.
+				</p>
+				{#if deleteProblem}<p class="error" role="alert">{deleteProblem}</p>{/if}
+				{#if ownBots}
+					<form onsubmit={remove}>
+						{#if ownBots.length > 0}
+							<fieldset disabled={busy}>
+								<legend>Your bots ({ownBots.join(', ')})</legend>
+								<label>
+									<input type="radio" name="bots" value="keep" bind:group={botsChoice} />
+									Keep them in the rumble, without an owner. You can't update or retire them
+									any more; their jars stay public.
+								</label>
+								<label>
+									<input type="radio" name="bots" value="remove" bind:group={botsChoice} />
+									Remove them: all versions, their jars, replays and rankings. This can't be
+									undone.
+								</label>
+							</fieldset>
+						{/if}
+						<p>
+							<label>
+								Type your GitHub login, <strong>{me.login}</strong>, to confirm
+								<input
+									type="text"
+									autocomplete="off"
+									autocapitalize="off"
+									spellcheck="false"
+									disabled={busy}
+									bind:value={confirmLogin}
+								/>
+							</label>
+						</p>
+						<button class="danger" type="submit" disabled={busy || !confirmed}>
+							Delete my account
+						</button>
+					</form>
+				{:else if !deleteProblem}
+					<p class="muted">Loading…</p>
+				{/if}
+			</details>
+		</section>
 	{/if}
 </div>
 
@@ -235,6 +336,20 @@
 	}
 	.tokens {
 		max-width: 56rem;
+	}
+	fieldset {
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		margin: 1rem 0;
+	}
+	fieldset label {
+		display: flex;
+		gap: 0.5rem;
+		align-items: baseline;
+		margin: 0.4rem 0;
+	}
+	summary {
+		cursor: pointer;
 	}
 	.ok {
 		color: var(--radar);

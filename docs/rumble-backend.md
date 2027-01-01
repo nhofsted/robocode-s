@@ -158,6 +158,7 @@ Auth column: `-` none, `T` upload token or session, `S` session cookie only (bro
 | `POST auth/token` | - | Exchanges a GitHub device-flow token for an upload token |
 | `GET me` | T | Profile, reputation tier, counters |
 | `POST me` | T | `{"country"?, "hidden"?}`: change the country (ISO 3166-1 alpha-2, the RoboWiki's `un` or `ancap` (§16.7), or `null`) and whether the user is hidden from the contributors list (§15) |
+| `POST me/delete` | S | `{"confirm": "<login>", "bots": "keep" \| "remove"}`: deletes the account (§7.4) |
 | `GET me/tokens` | T | Upload tokens and sessions (id, label, created, last used) |
 | `POST me/tokens/revoke` | T | `{"id": "..."}`; `"current"` revokes the caller's own |
 | `GET me/bots` | T | The user's bots with versions and states |
@@ -334,13 +335,27 @@ For a battle and two of its contestants A and B (in melee, each of the 45 pairs)
 - Each Lambda instance caches a hash → user lookup for 5 minutes: a revocation takes effect within 5 minutes everywhere (immediately in the instance that revoked it).
 - A banned user's tokens all fail (the user's state is checked with the cached lookup).
 
+### 7.4 Deleting an account (ADR 0038)
+
+`POST me/delete`, with a browser session only (an upload token lies in a file) and the login typed as `confirm` (400 otherwise). In this order, every step repeatable:
+
+1. The request is stored as `state/deletions/<uid>-<ms>.json` (`rumble_core::account::Deletion`), for `cleanup`.
+2. The user's bots: `keep` clears their owner (an imported one follows the participants lists again, §16.5; a submitted one stays as it is), `remove` takes them down (§12.4) and then clears it.
+3. The tokens and sessions, the caller's last.
+4. If the user is quarantined or has mismatches in the ban window, a hold item (`U#<uid>`/`H`: state and mismatch times, TTL `rep.banWindowDays`). The next sign-in with the same GitHub account starts with it.
+5. The user item. `POST results` fails from then on (its transaction requires the user), also in instances that still have the lookup cached.
+
+`cleanup` finishes requests older than 10 minutes, in at most half of its time budget, before its other work: it repeats steps 2 to 5 if the account is still there (the call failed), then walks the result log from the request's hour back to the account's first, for every engine version, and sets `uid` to `deleted` on the account's items (paced; the request file is the cursor). Then the uid leaves `state/users.json` (unless there is a new account) and the `snapshots/users` files, and the request file is deleted. Items posted after the request belong to a new account and stay. A held result released after the deletion is logged with the uid `deleted`.
+
+Not rewritten, because they expire: batch markers (7 days), verification items (30 days), alerts (90 days), logs (7 days), noncurrent state file versions (7 days). The pairing state keeps the 32-bit reporter hashes of failing versions (§12.3). A banned user can't sign in and so can't delete the account; the owner does it on request.
+
 ## 8. S3
 
 | Bucket | Served | Prefixes |
 |---|---|---|
 | Site bucket (exists) | `/*` | `data/v1/...` is written by `publish` (the sample-data deployment is turned off in prod once it runs, §14.6) |
 | **Jars bucket** (new; `RemovalPolicy.RETAIN`) | `/jars/*`, `/rec/*` | `jars/<sha256>.jar` (immutable, `Cache-Control: public, max-age=31536000, immutable`, `Content-Type: application/java-archive`, `Content-Disposition: attachment; filename="<classname>_<version>.jar"` of the first version registered with it; `tools/rumble/jar-names.py` backfilled jars stored before 2026-11-13); `rec/e<E>/<division>/...` recordings (§12.5) |
-| **State bucket** (new; private, `RETAIN`, versioned, noncurrent versions expire after 7 days) | no | `state/config.json`; `state/sync.json` (§16.5); `state/e<E>/<division>/pairings.bin`; `state/e<E>/<division>/plan.json.gz`; `state/e<E>/snapshots/<rumble>/<date>.json`, `.../snapshots/users/<date>.json`; `state/e<E>/probation.json` (probation items issued), `state/e<E>/cleanup.json` (cleaned versions, ban-removal cursors), `state/users.json` (every uid seen in the log: the users list of `publish`); `uploads/<uid>/<sha256>.jar` (lifecycle: expire after 1 day) |
+| **State bucket** (new; private, `RETAIN`, versioned, noncurrent versions expire after 7 days) | no | `state/config.json`; `state/sync.json` (§16.5); `state/e<E>/<division>/pairings.bin`; `state/e<E>/<division>/plan.json.gz`; `state/e<E>/snapshots/<rumble>/<date>.json`, `.../snapshots/users/<date>.json`; `state/e<E>/probation.json` (probation items issued), `state/e<E>/cleanup.json` (cleaned versions, ban-removal cursors), `state/users.json` (every uid seen in the log: the users list of `publish`); `state/deletions/<uid>-<ms>.json` (accounts being deleted, §7.4); `uploads/<uid>/<sha256>.jar` (lifecycle: expire after 1 day) |
 
 Two buckets so that CloudFront's OAC grant (`s3:GetObject` on the whole bucket) can never expose state or uploads. Removing a jar (takedown) deletes `jars/<sha>.jar` and invalidates `/jars/<sha>.jar`.
 
@@ -355,6 +370,7 @@ Table `rumble` (prod) / `rumble-dev`: partition key `pk` (S), sort key `sk` (S),
 | Item | `pk` | `sk` | Attributes | TTL |
 |---|---|---|---|---|
 | User | `U#<uid>` | `P` | `login`, `name`, `country`, `ghid` (N), `rep` (N), `st` (`new`/`quar`/`ban`), `adm` (BOOL), `bat` (N, battles), `vm` (N, verified matches), `mm` (N, mismatches), `mmt` (L of unix s, mismatches in the ban window), `qm` (N, matches in quarantine), `cr` (created), `lp` (last post) | - |
+| Hold | `U#<uid>` | `H` | the reputation attributes of a user under a penalty who deleted the account (§7.4) | `rep.banWindowDays` |
 | Token | `T#<sha256 hex of token>` | `T` | `uid`, `k` (`upload`/`session`), `lbl`, `cr`, `lu` (last used, written at most daily) | sessions: expiry |
 | Token index | `U#<uid>` | `T#<first 12 hex of hash>` | `h` (full hash), `k`, `lbl`, `cr` | sessions: expiry |
 | Counter | `CTR` | `vid` | `n` (N) | - |
@@ -741,7 +757,7 @@ The rumble lives in the site's stack because CloudFront's behaviors, the OAC gra
 - **Lambda `batch`**: same runtime, 1,024 MB, timeout 900 s, reserved concurrency 1, 7 days' logs.
 - **EventBridge Scheduler** schedules (`aws-cdk-lib/aws-scheduler`, with a role allowed `lambda:InvokeFunction`): `plan` `cron(12 * * * ? *)` with input `{"mode":"plan"}`; `publish` `cron(30 3,9,15,21 * * ? *)` UTC with `{"mode":"publish"}` (every 6 hours; owner, 2026-10-24); `cleanup` `cron(45 4 * * ? *)` with `{"mode":"cleanup"}`; `sync` `cron(15 5 * * ? *)` with `{"mode":"sync"}` (§16.5; after cleanup, picked up by the plan at 05:12). 24 × 31 + 93 ≈ 840 invocations a month. The batch Lambda may put `jars/*` (the sync's new jars) besides reading and deleting them.
 - **CloudFront behaviors** added to the existing distribution: `api/*` → `FunctionUrlOrigin.withOriginAccessControl(url)` (§5.1; the origin request policy is a custom one with an allow-list of the headers the API reads plus `CloudFront-Viewer-Address`, because the managed `ALL_VIEWER_EXCEPT_HOST_HEADER` cannot be extended and forwarding `Host` breaks the function URL); `jars/*` and `rec/*` → `S3BucketOrigin.withOriginAccessControl(jarsBucket)`, `CACHING_OPTIMIZED`, no compression for `jars/*` (already zipped), compression for `rec/*` off too (range-coded). The origin access control for Lambda adds the resource policy for `cloudfront.amazonaws.com` with the distribution's `SourceArn`; it must allow both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction` (AWS requires both for function URLs since October 2025; check the generated policy).
-- **IAM** (least privilege, generated by `grant*` where possible): `api`: table read/write (`GetItem`, `Query`, `PutItem`, `UpdateItem`, `DeleteItem`, `TransactWriteItems`, `BatchGetItem`); state bucket get/put on `state/config.json` (get), `state/*/plan.json.gz` (get), `uploads/*` (get, put for presigning, delete); jars bucket put on `jars/*` and `rec/*`, get/head on `rec/*`; `ssm:GetParameter` on `/robocode-s/<stage>/*` with `kms:Decrypt` through the AWS-managed `aws/ssm` key (condition `kms:ViaService ssm.eu-west-1.amazonaws.com`). `batch`: table Query/Get/Update/Put/Delete/BatchWrite; state bucket read/write; site bucket put/get on `data/*`; jars bucket delete on `rec/*` and `jars/*`; `cloudfront:CreateInvalidation` on the distribution.
+- **IAM** (least privilege, generated by `grant*` where possible): `api`: table read/write (`GetItem`, `Query`, `PutItem`, `UpdateItem`, `DeleteItem`, `TransactWriteItems`, `BatchGetItem`); state bucket get/put on `state/config.json` (get), `state/*/plan.json.gz` (get), `state/deletions/*` (put), `uploads/*` (get, put for presigning, delete); jars bucket put on `jars/*` and `rec/*`, get/head on `rec/*`; `ssm:GetParameter` on `/robocode-s/<stage>/*` with `kms:Decrypt` through the AWS-managed `aws/ssm` key (condition `kms:ViaService ssm.eu-west-1.amazonaws.com`). `batch`: table Query/Get/Update/Put/Delete/BatchWrite; state bucket read/write; site bucket put/get on `data/*`; jars bucket delete on `rec/*` and `jars/*`; `cloudfront:CreateInvalidation` on the distribution.
 - **Alarms:** metric filter `ALERT` on both log groups → alarm → SNS topic with the owner's e-mail (context `alertEmail`); alarm on `api` `Throttles` > 0 for 15 minutes; on the table's `WriteThrottleEvents` > 100 in 15 minutes.
 - **Dev origin:** dev has its own domain (`devDomain` in `infra/cdk.json`), so `SITE_ORIGIN` and the state bucket's CORS origin are known before the deploy, as in prod. Its two DNS records are added by hand like prod's (`infra/README.md`).
 - **Outputs:** function URL (for debugging only; it refuses unsigned calls), bucket names, table name.

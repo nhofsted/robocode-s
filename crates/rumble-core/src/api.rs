@@ -632,6 +632,9 @@ pub struct Me {
     pub verified_matches: u64,
     pub mismatches: u64,
     pub admin: bool,
+    /// Hidden from the contributors list; absent from servers before 2027-01.
+    #[serde(default)]
+    pub hidden: bool,
     pub since: String,
 }
 
@@ -715,6 +718,24 @@ pub struct MeUpdate {
     pub country: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
+}
+
+/// What happens to the user's bots when they delete their account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeletedBots {
+    /// They stay in the rumble, without an owner.
+    Keep,
+    /// They are taken down (§12.4): jars, recordings and rankings.
+    Remove,
+}
+
+/// `POST me/delete` (§7.4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeleteAccountRequest {
+    /// The account's GitHub login, typed by the user.
+    pub confirm: String,
+    pub bots: DeletedBots,
 }
 
 /// One upload token or session of `GET me/tokens`.
@@ -1065,7 +1086,7 @@ mod tests {
 
     const ME: &str = r#"{"uid": "g583231", "login": "nhofsted", "name": "Nick Hofstede", "country": "be",
  "reputation": 61, "tier": "new", "verifyRate": 0.044, "battles": 1834, "verifiedMatches": 61,
- "mismatches": 0, "admin": true, "since": "2026-10-24T09:00:00Z"}"#;
+ "mismatches": 0, "hidden": false, "admin": true, "since": "2026-10-24T09:00:00Z"}"#;
 
     #[test]
     fn info() {
