@@ -32,6 +32,7 @@ A robot can start threads of its own, and they are deterministic too: each robot
 - **Sleeping uses the virtual clock.** Every thread of the robot reads the same clock. Once the robot has started a thread, a turn moves it 8 ms (classic's typical time per turn in such battles), so `sleep(500)` lasts about 62 turns. A main thread that sleeps is late for its turns, as in classic: about one skipped turn per 8 ms slept.
 - **At the end of a round**, threads that are still running are interrupted, then stopped (a `ThreadDeath` is thrown in them, as in classic up to Java 19). The next round starts without them.
 - **Not covered:** virtual threads (`Thread.ofVirtual`, `Executors.newVirtualThreadPerTaskExecutor`) and `Unsafe`'s parking. A robot that uses them is reported as nondeterministic: its battles still count in the rumble, but they are never checked. A thread that blocks in native I/O hangs the robot until the hard limit.
+- **`finalize()` never runs.** Java would call it on a thread of its own, whenever the garbage collector decides, which no seed can repeat. Don't rely on it: save your data and update your statistics in `onRoundEnded` or `onBattleEnded`, and close files yourself. Battles with `--classic` still run finalizers.
 
 ## The environment
 
