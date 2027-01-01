@@ -33,6 +33,8 @@ REPO = "nhofsted/robocode-s"
 UPSTREAM = "microsoft/winget-pkgs"
 # installer.nsi's UNINST_KEY: HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\robocode-s
 PRODUCT_CODE = "robocode-s"
+# web/src/routes/docs/privacy: winget policy 1.5.1 asks for it.
+PRIVACY_URL = "https://rumble.planethofstede.be/docs/privacy"
 
 
 def die(msg):
@@ -74,7 +76,6 @@ Installers:
   AppsAndFeaturesEntries:
   - DisplayName: robocode-s
     Publisher: Nick Hofstede
-    DisplayVersion: {version}
     ProductCode: {PRODUCT_CODE}
     InstallerType: nullsoft
 ManifestType: installer
@@ -86,6 +87,7 @@ PackageLocale: en-US
 Publisher: Nick Hofstede
 PublisherUrl: https://github.com/nhofsted
 PublisherSupportUrl: https://github.com/{REPO}/issues
+PrivacyUrl: {PRIVACY_URL}
 Author: Nick Hofstede
 PackageName: robocode-s
 PackageUrl: https://github.com/{REPO}
