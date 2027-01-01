@@ -300,7 +300,7 @@ test('IAM: no wildcard resources except kms:Decrypt through ssm', () => {
 	assert.doesNotMatch(rumble, /"s3:\*"|"dynamodb:\*"|"ssm:\*"/);
 });
 
-test('IAM: api cannot touch state outside config, plan and uploads, nor delete jars', () => {
+test('IAM: api cannot touch state outside config, plan, deletions and uploads, nor delete jars', () => {
 	const s3 = statements(prod).filter((statement) =>
 		[statement.Action].flat().some((action: string) => action.startsWith('s3:'))
 	);
@@ -320,6 +320,7 @@ test('IAM: api cannot touch state outside config, plan and uploads, nor delete j
 		[statement.Action].flat().includes('s3:PutObject')
 	);
 	assert.match(JSON.stringify(puts), /state\/config\.json/);
+	assert.match(JSON.stringify(puts), /state\/deletions\/\*/);
 	assert.doesNotMatch(JSON.stringify(puts), /plan\.json/);
 	// DeleteObject on jars/* is the batch Lambda's alone.
 	for (const statement of JSON.parse(forApi)) {

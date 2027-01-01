@@ -18,6 +18,7 @@
 
 pub mod archive;
 pub mod cleanup;
+pub mod deletions;
 pub mod map;
 pub mod plan;
 pub mod previous;

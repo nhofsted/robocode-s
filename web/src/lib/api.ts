@@ -200,6 +200,9 @@ export const loginUrl = (returnPath: string) =>
 export const getMe = (o?: Options) => get<Me>('me', o);
 export const updateMe = (change: { country?: string | null; hidden?: boolean }, o?: Options) =>
 	post<Me | undefined>('me', change, o);
+/** Deletes the account (§7.4); `confirm` is the GitHub login, typed by the user. */
+export const deleteAccount = (confirm: string, bots: 'keep' | 'remove', o?: Options) =>
+	post<undefined>('me/delete', { confirm, bots }, o);
 export const logout = (o?: Options) => post<undefined>('auth/logout', undefined, o);
 
 const list = <T>(value: T[] | Record<string, T[]>, key: string): T[] =>

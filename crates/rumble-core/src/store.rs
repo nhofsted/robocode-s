@@ -39,6 +39,8 @@ pub const VERIFY_TTL: u64 = 30 * DAY;
 pub const ALERT_TTL: u64 = 90 * DAY;
 /// The `uid` of correction records (§11.3).
 pub const SYSTEM_UID: &str = "system";
+/// The `uid` on the log items of deleted accounts (§7.4).
+pub const DELETED_UID: &str = "deleted";
 
 /// Why a store operation failed.
 /// `as_str` and `parse` of an enum stored as a string attribute.
@@ -560,6 +562,12 @@ pub trait Store {
         expected_ver: u64,
         reputation: &Reputation,
     ) -> StoreResult<()>;
+    /// DeleteItem of the user item (an absent one is no error).
+    fn delete_user(&self, uid: &str) -> StoreResult<()>;
+    /// PutItem `U#<uid>`/`H` with `ttl`: the penalty that outlives a deleted account (§7.4).
+    fn put_hold(&self, uid: &str, reputation: &Reputation, ttl: u64) -> StoreResult<()>;
+    /// The held penalty and its expiry (which the caller checks: TTL deletion is lazy).
+    fn get_hold(&self, uid: &str) -> StoreResult<Option<(Reputation, u64)>>;
 
     // -- tokens --
     /// Puts the token item and its index item (TransactWriteItems), condition: the hash is
@@ -617,6 +625,8 @@ pub trait Store {
     fn append_log(&self, item: &LogItem) -> StoreResult<()>;
     /// Query `R#<E>#<hour>`, all pages, in sort key order.
     fn query_log(&self, engine: u32, hour: u32) -> StoreResult<Vec<LogItem>>;
+    /// UpdateItem `SET uid = `[`DELETED_UID`] on a log item, condition: its `uid` is `uid`.
+    fn anonymize_log(&self, engine: u32, hour: u32, sort: &str, uid: &str) -> StoreResult<()>;
 
     // -- verification queue --
     /// PutItem, condition: absent.
@@ -702,6 +712,15 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
     fn set_reputation(&self, uid: &str, expected: u64, reputation: &Reputation) -> StoreResult<()> {
         (**self).set_reputation(uid, expected, reputation)
     }
+    fn delete_user(&self, uid: &str) -> StoreResult<()> {
+        (**self).delete_user(uid)
+    }
+    fn put_hold(&self, uid: &str, reputation: &Reputation, ttl: u64) -> StoreResult<()> {
+        (**self).put_hold(uid, reputation, ttl)
+    }
+    fn get_hold(&self, uid: &str) -> StoreResult<Option<(Reputation, u64)>> {
+        (**self).get_hold(uid)
+    }
     fn put_token(&self, token: &TokenItem) -> StoreResult<()> {
         (**self).put_token(token)
     }
@@ -769,6 +788,9 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
     }
     fn query_log(&self, engine: u32, hour: u32) -> StoreResult<Vec<LogItem>> {
         (**self).query_log(engine, hour)
+    }
+    fn anonymize_log(&self, engine: u32, hour: u32, sort: &str, uid: &str) -> StoreResult<()> {
+        (**self).anonymize_log(engine, hour, sort, uid)
     }
     fn put_verify(&self, item: &VerifyItem) -> StoreResult<()> {
         (**self).put_verify(item)
@@ -881,6 +903,7 @@ pub fn rfc3339(unix: u64) -> String {
 #[derive(Default)]
 struct Tables {
     users: BTreeMap<String, User>,
+    holds: BTreeMap<String, (Reputation, u64)>,
     tokens: BTreeMap<String, TokenItem>,
     vid_counter: u32,
     bots: BTreeMap<String, BotItem>,
@@ -969,6 +992,24 @@ impl Store for MemStore {
             };
             Ok(())
         })
+    }
+
+    fn delete_user(&self, uid: &str) -> StoreResult<()> {
+        self.with(|t| {
+            t.users.remove(uid);
+            Ok(())
+        })
+    }
+
+    fn put_hold(&self, uid: &str, reputation: &Reputation, ttl: u64) -> StoreResult<()> {
+        self.with(|t| {
+            t.holds.insert(uid.to_string(), (reputation.clone(), ttl));
+            Ok(())
+        })
+    }
+
+    fn get_hold(&self, uid: &str) -> StoreResult<Option<(Reputation, u64)>> {
+        self.with(|t| Ok(t.holds.get(uid).cloned()))
     }
 
     fn put_token(&self, token: &TokenItem) -> StoreResult<()> {
@@ -1174,6 +1215,16 @@ impl Store for MemStore {
                 .take_while(|((e, h, _), _)| *e == engine && *h == hour)
                 .map(|(_, item)| item.clone())
                 .collect())
+        })
+    }
+
+    fn anonymize_log(&self, engine: u32, hour: u32, sort: &str, uid: &str) -> StoreResult<()> {
+        self.with(|t| match t.log.get_mut(&(engine, hour, sort.to_string())) {
+            Some(item) if item.uid == uid => {
+                item.uid = DELETED_UID.to_string();
+                Ok(())
+            }
+            _ => Err(StoreError::ConditionFailed),
         })
     }
 

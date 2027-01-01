@@ -20,9 +20,10 @@ use aws_sdk_dynamodb::types::{
 use rumble_core::api::{BotColors, Llm, LlmUse, Rejected};
 use rumble_core::ids::{Division, WeightClass, parse_vid36, vid36};
 use rumble_core::store::{
-    Alert, BatchMarker, BotItem, BotSource, BotState, LogItem, Reputation, ResultsTransaction, Run,
-    SlotEntry, SlotItem, SlotStatus, Store, StoreError, StoreResult, TokenItem, TokenKind, User,
-    UserPatch, UserState, VerifyItem, VerifyKind, VersionItem, VersionState,
+    Alert, BatchMarker, BotItem, BotSource, BotState, DELETED_UID, LogItem, Reputation,
+    ResultsTransaction, Run, SlotEntry, SlotItem, SlotStatus, Store, StoreError, StoreResult,
+    TokenItem, TokenKind, User, UserPatch, UserState, VerifyItem, VerifyKind, VersionItem,
+    VersionState,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -196,6 +197,11 @@ fn user_key(uid: &str) -> Item {
     key(format!("U#{uid}"), "P")
 }
 
+/// The penalty that outlives a deleted account.
+fn hold_key(uid: &str) -> Item {
+    key(format!("U#{uid}"), "H")
+}
+
 fn token_key(hash: &str) -> Item {
     key(format!("T#{hash}"), "T")
 }
@@ -273,18 +279,22 @@ fn user_from(item: &Item) -> StoreResult<User> {
         battles: n_or(item, "bat", 0)?,
         last_post: opt_n(item, "lp")?,
         created: n_or(item, "cr", 0)?,
-        reputation: Reputation {
-            ver: n_or(item, "ver", 0)?,
-            rep: n_or(item, "rep", 0)?,
-            state: match opt_s(item, "st")? {
-                Some(st) => parse(UserState::parse(&st))?,
-                None => UserState::New,
-            },
-            verified_matches: n_or(item, "vm", 0)?,
-            mismatches: n_or(item, "mm", 0)?,
-            mismatch_times: get_numbers(item, "mmt")?,
-            quarantine_matches: n_or(item, "qm", 0)?,
+        reputation: reputation_from(item)?,
+    })
+}
+
+fn reputation_from(item: &Item) -> StoreResult<Reputation> {
+    Ok(Reputation {
+        ver: n_or(item, "ver", 0)?,
+        rep: n_or(item, "rep", 0)?,
+        state: match opt_s(item, "st")? {
+            Some(st) => parse(UserState::parse(&st))?,
+            None => UserState::New,
         },
+        verified_matches: n_or(item, "vm", 0)?,
+        mismatches: n_or(item, "mm", 0)?,
+        mismatch_times: get_numbers(item, "mmt")?,
+        quarantine_matches: n_or(item, "qm", 0)?,
     })
 }
 
@@ -918,6 +928,31 @@ impl Store for DynamoStore {
         .map_err(map_err)
     }
 
+    fn delete_user(&self, uid: &str) -> StoreResult<()> {
+        block_on(
+            self.client
+                .delete_item()
+                .table_name(&self.table)
+                .set_key(Some(user_key(uid)))
+                .send(),
+        )
+        .map(|_| ())
+        .map_err(map_err)
+    }
+
+    fn put_hold(&self, uid: &str, reputation: &Reputation, ttl: u64) -> StoreResult<()> {
+        let mut item = hold_key(uid);
+        reputation_attributes(&mut item, reputation, 0);
+        item.insert("ttl".into(), n(ttl));
+        self.put(item, None)
+    }
+
+    fn get_hold(&self, uid: &str) -> StoreResult<Option<(Reputation, u64)>> {
+        self.get(hold_key(uid))?
+            .map(|item| Ok((reputation_from(&item)?, get_n(&item, "ttl")?)))
+            .transpose()
+    }
+
     fn put_token(&self, token: &TokenItem) -> StoreResult<()> {
         let mut main = token_key(&token.hash);
         main.insert("uid".into(), s(&token.uid));
@@ -1203,6 +1238,22 @@ impl Store for DynamoStore {
             .iter()
             .map(log_from)
             .collect()
+    }
+
+    fn anonymize_log(&self, engine: u32, hour: u32, sort: &str, uid: &str) -> StoreResult<()> {
+        block_on(
+            self.client
+                .update_item()
+                .table_name(&self.table)
+                .set_key(Some(key(format!("R#{engine}#{hour}"), sort)))
+                .update_expression("SET uid = :deleted")
+                .condition_expression("uid = :uid")
+                .expression_attribute_values(":deleted", s(DELETED_UID))
+                .expression_attribute_values(":uid", s(uid))
+                .send(),
+        )
+        .map(|_| ())
+        .map_err(map_err)
     }
 
     fn put_verify(&self, item: &VerifyItem) -> StoreResult<()> {

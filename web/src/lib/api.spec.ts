@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, getMe, loginUrl, putUpload, retireBot, sha256Hex, logout, getMyBots } from './api.ts';
+import { ApiError, deleteAccount, getMe, loginUrl, putUpload, retireBot, sha256Hex, logout, getMyBots } from './api.ts';
 
 type Call = { url: string; init: RequestInit };
 
@@ -39,6 +39,15 @@ describe('POST hash header', () => {
 		expect(new TextDecoder().decode(body)).toBe('{"bot":"a.B"}');
 		expect((init.headers as Record<string, string>)['x-amz-content-sha256']).toBe(await sha256Hex(body));
 		expect((init.headers as Record<string, string>)['content-type']).toBe('application/json');
+	});
+
+	it('deletes an account with the typed login and the choice for the bots', async () => {
+		const { calls, fetch } = fake(json(200, { ok: true }));
+		await deleteAccount('ann', 'remove', { fetch });
+		expect(calls[0].url).toBe('/api/v1/me/delete');
+		expect(new TextDecoder().decode(calls[0].init.body as Uint8Array<ArrayBuffer>)).toBe(
+			'{"confirm":"ann","bots":"remove"}'
+		);
 	});
 
 	it('is the hash of the empty string for a POST without a body', async () => {

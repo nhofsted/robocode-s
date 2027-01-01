@@ -9,8 +9,7 @@ use crate::fetch::Fetcher;
 use crate::github::{Github, GithubError};
 use crate::http::{
     MAX_BODY, OAUTH_COOKIE, Request, Response, SESSION_COOKIE, client_java, client_release,
-    compare_releases,
-    rate_limited,
+    compare_releases, rate_limited,
 };
 use crate::limits::Limiter;
 use crate::s3::{
@@ -19,13 +18,14 @@ use crate::s3::{
 use crate::{DETERMINISTIC_RULES, ENGINE_VERSION};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rumble_core::account::{self, Deletion};
 use rumble_core::api::{
     AlertInfo, AlertsResponse, ApiError, AuthTokenRequest, AuthTokenResponse, Battlefield,
-    BotRequest, BotStateResponse, BotsResponse, ClaimRequest, ErrorCode, FailedSlot, ImportRequest,
-    Info, InfoDivision, MeUpdate, NondeterministicRequest, OkResponse, RECORDINGS_DONE_MAX_SLOTS,
-    RecordingsDoneRequest, RecordingsDoneResponse, RemoveRequest, ResultsRequest, RevokeRequest,
-    SlotFailure, SubmitRequest, SubmitSource, TokenInfo, TokensResponse, UploadUrlRequest,
-    UploadUrlResponse, UserUpdateRequest, WorkQuery,
+    BotRequest, BotStateResponse, BotsResponse, ClaimRequest, DeleteAccountRequest, ErrorCode,
+    FailedSlot, ImportRequest, Info, InfoDivision, MeUpdate, NondeterministicRequest, OkResponse,
+    RECORDINGS_DONE_MAX_SLOTS, RecordingsDoneRequest, RecordingsDoneResponse, RemoveRequest,
+    ResultsRequest, RevokeRequest, SlotFailure, SubmitRequest, SubmitSource, TokenInfo,
+    TokensResponse, UploadUrlRequest, UploadUrlResponse, UserUpdateRequest, WorkQuery,
 };
 use rumble_core::auth::{self, Authenticated, SESSION_SECONDS};
 use rumble_core::bots;
@@ -493,6 +493,7 @@ impl App {
             ("POST", "auth/logout")
                 | ("GET", "me")
                 | ("POST", "me")
+                | ("POST", "me/delete")
                 | ("GET", "me/tokens")
                 | ("POST", "me/tokens/revoke")
                 | ("GET", "me/bots")
@@ -522,7 +523,9 @@ impl App {
             "results" => Limit::Results,
             _ => Limit::Other,
         };
-        let caller = match self.caller(request, &config, now_ms, path == "auth/logout", limit)? {
+        // Deleting the account takes a browser session: an upload token lies in a file.
+        let session_only = matches!(path, "auth/logout" | "me/delete");
+        let caller = match self.caller(request, &config, now_ms, session_only, limit)? {
             Ok(caller) => caller,
             Err(limited) => return Ok(limited),
         };
@@ -533,6 +536,7 @@ impl App {
             ("POST", "auth/logout") => self.logout(&caller),
             ("GET", "me") => self.me(&caller, &config),
             ("POST", "me") => self.update_me(request, &caller, &config),
+            ("POST", "me/delete") => self.delete_me(request, &caller, &config, now_ms),
             ("GET", "me/tokens") => self.tokens(&caller, now_ms),
             ("POST", "me/tokens/revoke") => self.revoke(request, &caller),
             ("GET", "me/bots") => self.my_bots(&caller),
@@ -562,8 +566,8 @@ impl App {
             _ => Err(ApiError::new(ErrorCode::NotFound, "no such endpoint")),
         }?;
         // A session renewed in its last week gets its cookie again (§7.1).
-        Ok(match (caller.via_cookie, caller.auth.renewed, path) {
-            (true, Some(_), p) if p != "auth/logout" => {
+        Ok(match (caller.via_cookie, caller.auth.renewed) {
+            (true, Some(_)) if !session_only => {
                 let cookie = request
                     .cookie(SESSION_COOKIE)
                     .unwrap_or_default()
@@ -754,6 +758,43 @@ impl App {
         self.store().patch_user(&caller.user().uid, &patch)?;
         self.forget_user(&caller.user().uid);
         Ok(Response::ok(&auth::me(config, &self.fresh_user(caller)?)))
+    }
+
+    /// Deletes the caller's account (§7.4). The request for `cleanup` is stored first: if a
+    /// later step fails the user can repeat the call, and `cleanup` finishes it in any case.
+    fn delete_me(
+        &self,
+        request: &Request,
+        caller: &Caller,
+        config: &Config,
+        now_ms: u64,
+    ) -> Handled {
+        let body: DeleteAccountRequest = request.body_json()?;
+        let user = self.fresh_user(caller)?;
+        if !body.confirm.trim().eq_ignore_ascii_case(&user.login) {
+            return Err(bad_request(format!(
+                "confirm: type your GitHub login, {}",
+                user.login
+            )));
+        }
+        let deletion = Deletion::new(&user, body.bots, now_ms);
+        self.services
+            .objects
+            .put(
+                Bucket::State,
+                &deletion.key(),
+                &serde_json::to_vec(&deletion).expect("serializable"),
+                "application/json",
+                None,
+            )
+            .map_err(busy)?;
+        let hash = &caller.auth.token.hash;
+        let log = account::delete(self.store(), config, &user, body.bots, Some(hash), now_ms)?;
+        for line in log {
+            println!("{line}");
+        }
+        self.forget_user(&user.uid);
+        Ok(Response::ok(&OkResponse { ok: true }).with_cookie(SESSION_COOKIE, "", 0))
     }
 
     fn tokens(&self, caller: &Caller, now_ms: u64) -> Handled {

@@ -211,6 +211,8 @@ export class Rumble extends Construct {
 		// browser uploads (read, presign, delete).
 		allow(this.api, ['s3:GetObject', 's3:PutObject'], keys(this.stateBucket, 'state/config.json'));
 		allow(this.api, ['s3:GetObject'], keys(this.stateBucket, 'state/*/plan.json.gz'));
+		// api: deleted accounts, for `cleanup` to finish (§7.4).
+		allow(this.api, ['s3:PutObject'], keys(this.stateBucket, 'state/deletions/*'));
 		allow(
 			this.api,
 			['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],

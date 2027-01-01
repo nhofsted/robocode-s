@@ -9,7 +9,8 @@
 //! several runs) that cancel the user's battles; a takedown removes the jar, the
 //! recordings and the slot item and invalidates them.
 
-use rumble_core::api::UserUpdateRequest;
+use rumble_core::account::{self, Deletion};
+use rumble_core::api::{DeletedBots, UserUpdateRequest};
 use rumble_core::bots;
 use rumble_core::data::{
     Archive, BotDetails, Contributors, Llm, LlmUse, Rankings, RumbleIndex, VersionDetails,
@@ -20,8 +21,8 @@ use rumble_core::plan::Plan;
 use rumble_core::record::{Entry, Record};
 use rumble_core::state::State;
 use rumble_core::store::{
-    BotItem, BotSource, BotState, LOG_TTL, LogItem, Reputation, SYSTEM_UID, SlotEntry, SlotStatus,
-    Store, User, UserState, VerifyKind, VersionItem, VersionState, hour_key,
+    BotItem, BotSource, BotState, DELETED_UID, LOG_TTL, LogItem, Reputation, SYSTEM_UID, SlotEntry,
+    SlotStatus, Store, User, UserState, VerifyKind, VersionItem, VersionState, hour_key,
 };
 use rumble_lambda::batch::cleanup::CleanupReport;
 use rumble_lambda::batch::map::MapReport;
@@ -980,6 +981,122 @@ pub fn run(world: &World, data_dir: &Path) {
         .cloned()
         .collect();
     assert_same_pairings(&world.state(), &expected_state(&kept, &[7]));
+    delete_account(world);
+}
+
+/// `POST me/delete` of `g101`, who owns syn.Bot3 and posted most of the log, as the `api`
+/// does it, then `cleanup` in short runs, and a new account of the same person.
+fn delete_account(world: &World) {
+    let store = world.store.as_ref();
+    let config = rumble_core::Config::default();
+    let old_engine = LogItem {
+        engine: 1,
+        hour: HOURS[0],
+        sort: format!("{:013}#old", (T0 - 3 * 3600) * 1000),
+        uid: "g101".into(),
+        records: vec![],
+        seeds: vec![],
+        battles: 0,
+        held: false,
+        ttl: T0 + LOG_TTL,
+    };
+    store.append_log(&old_engine).unwrap();
+    // The snapshot of today and the users index hold the uid.
+    world.publish();
+    let before = world.state();
+    let holds_uid = || {
+        let mut keys = world.objects.list(Bucket::State, "state/").unwrap();
+        keys.retain(|k| {
+            k.ends_with(".json")
+                && String::from_utf8_lossy(&world.get(Bucket::State, k).unwrap()).contains("g101")
+        });
+        keys
+    };
+    assert!(holds_uid().len() >= 2, "{:?}", holds_uid());
+
+    let mut user = store.get_user("g101").unwrap().unwrap();
+    user.bots = vec!["syn.Bot3".into()];
+    let now_ms = world.now_ms();
+    let deletion = Deletion::new(&user, DeletedBots::Keep, now_ms);
+    let bytes = serde_json::to_vec(&deletion).unwrap();
+    world
+        .objects
+        .put(
+            Bucket::State,
+            &deletion.key(),
+            &bytes,
+            "application/json",
+            None,
+        )
+        .unwrap();
+    account::delete(store, &config, &user, deletion.bots, None, now_ms).unwrap();
+    assert!(
+        world.cleanup(u64::MAX).deletions.is_empty(),
+        "too fresh: posts may be in flight"
+    );
+
+    // The person is back: what they post now is theirs.
+    world.set(now_ms / 1000 + 3600);
+    let again = user_again(world);
+    let mut runs = 0;
+    world.tick.store(10, Ordering::SeqCst);
+    let done = loop {
+        runs += 1;
+        assert!(runs < 200, "the deletion never ends");
+        let report = world.cleanup(2_000);
+        let deletion = report.deletions.into_iter().next().expect("a deletion");
+        if deletion.finished {
+            break deletion;
+        }
+    };
+    world.tick.store(0, Ordering::SeqCst);
+    assert!(runs > 1, "the budget stops a run");
+    assert!(done.items >= 20, "{done:?}");
+    assert!(world.cleanup(u64::MAX).deletions.is_empty(), "once");
+    for hour in HOURS {
+        let items = store.query_log(2, hour).unwrap();
+        assert!(items.iter().all(|i| i.uid != "g101"));
+        assert!(items.iter().any(|i| i.uid == DELETED_UID));
+    }
+    let old = store.query_log(1, HOURS[0]).unwrap();
+    assert_eq!(old[0].uid, DELETED_UID, "the previous engine's log too");
+    let kept = store.query_log(2, again.hour).unwrap();
+    assert!(kept.iter().any(|i| i.sort == again.sort && i.uid == "g101"));
+    assert_eq!(store.get_bot("syn.Bot3").unwrap().unwrap().owner, None);
+
+    // Gone for good, no file of the state names the account, and the rankings stay.
+    store.delete_user("g101").unwrap();
+    world.publish();
+    let contributors: Contributors = world.json("data/v1/contributors.json");
+    assert!(
+        contributors
+            .contributors
+            .iter()
+            .all(|c| c.login != "login-g101")
+    );
+    let bot3: BotDetails = world.json("data/v1/bots/syn.Bot3.json");
+    assert_eq!(bot3.author.github, None);
+    assert_same_pairings(&world.state(), &before);
+}
+
+/// `g101` signs in again and posts an (empty) log item.
+fn user_again(world: &World) -> LogItem {
+    let now = world.now_ms() / 1000;
+    let store = world.store.as_ref();
+    store.create_user(&user("g101", "", 0, false, now)).unwrap();
+    let item = LogItem {
+        engine: 2,
+        hour: hour_key(now),
+        sort: format!("{:013}#again", now * 1000),
+        uid: "g101".into(),
+        records: vec![],
+        seeds: vec![],
+        battles: 0,
+        held: false,
+        ttl: now + LOG_TTL,
+    };
+    store.append_log(&item).unwrap();
+    item
 }
 
 /// A rumble that moves from engine version 1 to 2 (ADR 0036): the old averages rank the

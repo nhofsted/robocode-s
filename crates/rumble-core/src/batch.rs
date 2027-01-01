@@ -20,8 +20,8 @@ use crate::record::Record;
 use crate::results::Random;
 use crate::state::{State, VersionTally};
 use crate::store::{
-    ALERT_TTL, Alert, BotState, DAY, LogItem, SYSTEM_UID, Store, StoreError, StoreResult,
-    VERIFY_TTL, VerifyItem, VerifyKind, VersionItem, VersionState, hour_key,
+    ALERT_TTL, Alert, BotState, DAY, DELETED_UID, LogItem, SYSTEM_UID, Store, StoreError,
+    StoreResult, VERIFY_TTL, VerifyItem, VerifyKind, VersionItem, VersionState, hour_key,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -99,7 +99,7 @@ pub struct HourReport {
     pub folded: u64,
     /// Log items skipped because they are held (a quarantined user's).
     pub held: u64,
-    /// Every uid that posted in the hour, except `system`.
+    /// Every uid that posted in the hour, except `system` and `deleted`.
     pub uids: BTreeSet<String>,
     /// Items that didn't decode (logged, skipped).
     pub errors: Vec<String>,
@@ -113,7 +113,7 @@ pub fn fold_hour(states: &mut [State], hour: u32, items: &[LogItem]) -> HourRepo
     let mut report = HourReport::default();
     let day = hour_start(hour).map(day_of).unwrap_or(0);
     for item in items {
-        if item.uid != SYSTEM_UID {
+        if item.uid != SYSTEM_UID && item.uid != DELETED_UID {
             report.uids.insert(item.uid.clone());
         }
         if item.held {

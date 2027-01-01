@@ -1425,6 +1425,7 @@ mod tests {
             verified_matches: 5,
             mismatches: 2,
             admin: false,
+            hidden: false,
             since: String::new(),
         };
         let (request, lines) = repair_plan(&me, Some(80));

@@ -3,6 +3,7 @@
 //! Pure core of the rumble backend and client (docs/rumble-backend.md): no I/O, no async,
 //! no randomness. Callers pass random bytes and the current time in.
 
+pub mod account;
 pub mod api;
 pub mod archive;
 pub mod auth;
