@@ -134,7 +134,7 @@ We ask for your agreement by what you start yourself: signing in, submitting a b
 
 ## Deleting your account
 
-Choose **Delete account** on your [account page](/account). If you can't sign in, ask us.
+Choose **Delete account** on your [account page](/account). If you can't sign in, [ask us](#contact).
 
 - **At once:** your profile (login, name, country, counters, reputation), your upload tokens and your sessions are deleted. Other browsers and programs are signed out within 5 minutes.
 - **Your bots:** you choose. Either they stay in the rumble without an owner, and keep the author name and homepage that are in them; or they are taken down, and the daily cleanup deletes their jars and replays.
@@ -150,7 +150,9 @@ You can sign in again later. That makes a new, empty account.
 
 ## Contact
 
-Open an [issue on GitHub](https://github.com/nhofsted/robocode-s/issues) from the GitHub account it is about. Issues are public, so don't put personal details in them: say what you need, and we will agree on a private way to handle the rest.
+Write to Nick Hofstede at [nick.hofstede@gmail.com](mailto:nick.hofstede@gmail.com) about your data or this policy. For a request about an account, say which GitHub login it is about; we may ask you to show that it is yours, for example with a message from that GitHub account. We keep your message only as long as we need it to handle the request.
+
+For anything that isn't private, you can also open an [issue on GitHub](https://github.com/nhofsted/robocode-s/issues). Issues are public.
 
 ## Changes
 
