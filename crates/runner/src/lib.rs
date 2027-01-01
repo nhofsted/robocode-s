@@ -163,7 +163,14 @@ pub const NEUTRAL_FLAGS: [&str; 7] = [
 /// start, so `totalMemory()` and `freeMemory()` don't follow the machine's RAM. The robot's
 /// threads run one at a time anyway. Lines end in `\n` on every platform, in the files a
 /// robot writes and reads back too (the agent answers robot code's `System` calls likewise).
-pub const DETERMINISTIC_FLAGS: [&str; 2] = ["-XX:ActiveProcessorCount=1", "-Dline.separator=\n"];
+/// Robots' `finalize()` methods never run: the garbage collector decides when they would, on a
+/// JVM thread of their own, where their counted work races with the robot's. A count written
+/// back late could make a robot skip a turn, one battle in many thousands.
+pub const DETERMINISTIC_FLAGS: [&str; 3] = [
+    "-XX:ActiveProcessorCount=1",
+    "-Dline.separator=\n",
+    "--finalization=disabled",
+];
 
 /// The JVM arguments for a robot.
 pub fn jvm_args(host: &JavaHost, launch: &RobotLaunch) -> Vec<String> {
@@ -558,6 +565,7 @@ mod tests {
         assert!(!args.iter().any(|a| a.contains("DisableIntrinsic")
             || a.contains("javaagent")
             || a.contains("ActiveProcessorCount")
+            || a.contains("finalization")
             || a.starts_with("-Xms")));
         assert!(args.contains(&"-Duser.timezone=UTC".to_string()));
         // Without a sandbox it may have a display, except on macOS (a Dock icon each).
