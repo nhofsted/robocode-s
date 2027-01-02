@@ -373,7 +373,7 @@ export interface Contributor {
 	battlesWeek: number;
 	/** Reputation tier: `new` (below the verifier threshold), `verifier` or `quarantined`. */
 	tier: 'new' | 'verifier' | 'quarantined';
-	/** When the volunteer first signed in. */
+	/** When the volunteer's first battles were counted (the first sign-in for volunteers from before 2027-01). */
 	since: string;
 }
 

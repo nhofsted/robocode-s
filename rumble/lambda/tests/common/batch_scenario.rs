@@ -193,6 +193,7 @@ fn user(uid: &str, country: &str, battles: u64, hidden: bool, created: u64) -> U
         bots: vec![],
         battles,
         last_post: None,
+        first_post: None,
         created,
         reputation: Reputation {
             rep: 60,

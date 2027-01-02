@@ -286,7 +286,8 @@ pub struct Contributor {
     pub battles_week: u64,
     /// `new`, `verifier` or `quarantined`.
     pub tier: String,
-    /// When the volunteer first signed in.
+    /// When the volunteer's first battles were counted (the first sign-in for volunteers from
+    /// before 2027-01).
     pub since: String,
 }
 

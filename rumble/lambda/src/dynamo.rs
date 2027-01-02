@@ -248,6 +248,9 @@ fn user_item(user: &User) -> Item {
     if let Some(last) = user.last_post {
         item.insert("lp".into(), n(last));
     }
+    if let Some(first) = user.first_post {
+        item.insert("fp".into(), n(first));
+    }
     item.insert("cr".into(), n(user.created));
     reputation_attributes(&mut item, &user.reputation, user.reputation.ver);
     item
@@ -278,6 +281,7 @@ fn user_from(item: &Item) -> StoreResult<User> {
         bots: get_strings(item, "bo")?,
         battles: n_or(item, "bat", 0)?,
         last_post: opt_n(item, "lp")?,
+        first_post: opt_n(item, "fp")?,
         created: n_or(item, "cr", 0)?,
         reputation: reputation_from(item)?,
     })
@@ -1198,13 +1202,21 @@ impl Store for DynamoStore {
         if let Some(log) = &tx.log {
             items.push(self.put_tx(log_item(log), Some("attribute_not_exists(pk)"))?);
         }
-        let update = Update::builder()
+        let mut update = Update::builder()
             .table_name(&self.table)
             .set_key(Some(user_key(&tx.uid)))
-            .update_expression("ADD bat :bat SET lp = :lp")
+            .update_expression(if tx.first_post.is_some() {
+                "ADD bat :bat SET lp = :lp, fp = if_not_exists(fp, :fp)"
+            } else {
+                "ADD bat :bat SET lp = :lp"
+            })
             .condition_expression("attribute_exists(pk)")
             .expression_attribute_values(":bat", n(tx.battles))
-            .expression_attribute_values(":lp", n(tx.last_post))
+            .expression_attribute_values(":lp", n(tx.last_post));
+        if let Some(first) = tx.first_post {
+            update = update.expression_attribute_values(":fp", n(first));
+        }
+        let update = update
             .build()
             .map_err(|e| StoreError::Other(e.to_string()))?;
         items.push(TransactWriteItem::builder().update(update).build());
@@ -1481,6 +1493,8 @@ mod tests {
             github_created: Some(5),
             bots: vec!["a.B".into()],
             battles: 9,
+            last_post: Some(8),
+            first_post: Some(6),
             reputation: Reputation {
                 ver: 3,
                 rep: 61,
