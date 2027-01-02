@@ -3,7 +3,7 @@ title: Privacy policy
 description: What robocode-s and its rumble store about you, what they send and to whom, how long it is kept, and how to have it removed.
 ---
 
-*Last changed: 1 January 2027.*
+*Last changed: 2 January 2027.*
 
 This policy covers the robocode-s programs (the `robocode-s` command line and the `robocode-s-gui` app, however you installed them), this website and the robocode-s rumble. They are made and run by Nick Hofstede, who is responsible for the data described here ([contact](#contact)).
 
